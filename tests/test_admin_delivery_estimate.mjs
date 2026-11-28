@@ -9,6 +9,7 @@ function element(dataset = {}) {
   return {
     dataset, disabled: false, hidden: false, children: [],
     addEventListener(name, listener) { this[name] = listener; },
+    setAttribute(name, value) { this[name] = value; },
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = children; }
   };
@@ -17,7 +18,8 @@ function element(dataset = {}) {
 const initial = {
   estimate: { start_date: '2026-11-10', end_date: '2026-11-14' },
   months: [
-    { year: 2026, month: 11, weeks: [[null, { day: 10, iso: '2026-11-10', in_range: true }]] },
+    { year: 2026, month: 11, weeks: [[null, { day: 10, iso: '2026-11-10', in_range: true,
+      commitment: { units: 7, orders: 3 } }]] },
     { year: 2026, month: 12, weeks: [[{ day: 1, iso: '2026-12-01' }]] }
   ]
 };
@@ -47,11 +49,16 @@ test('quick controls preview without saving, reset, then persist explicitly', as
     createElement: () => element()
   }, fetch, Intl, Date, URLSearchParams, JSON, Number, String, Math });
   assert.equal(nodes.get('admin-delivery-save').disabled, true);
+  assert.equal(nodes.get('admin-delivery-summary').textContent, '10 – 14 de noviembre de 2026');
+  const badge = nodes.get('admin-delivery-months').children[0].children[1].children[8].children[1];
+  assert.equal(badge.textContent, '7');
+  assert.equal(badge.title, '7 rejas · 3 pedidos');
 
   increase.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(nodes.get('admin-delivery-base').textContent, '16');
   assert.equal(nodes.get('admin-delivery-save').disabled, false);
+  assert.equal(nodes.get('admin-delivery-months').children[0].children[1].children[8].children[1].textContent, '7');
   assert.equal(requests.filter(request => request.options.method === 'POST').length, 0);
 
   nodes.get('admin-delivery-reset').click();
@@ -67,6 +74,30 @@ test('quick controls preview without saving, reset, then persist explicitly', as
   assert.equal(new URLSearchParams(posted.options.body).get('csrf_token'), 'test-token');
   assert.equal(new URLSearchParams(posted.options.body).get('delivery_days'), '16');
   assert.equal(nodes.get('admin-delivery-save').disabled, true);
+  nodes.get('admin-delivery-next').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(requests.at(-1).url, /month_offset=1/);
+});
+
+test('cross-year interval has natural Spanish dates', () => {
+  const nodes = new Map();
+  for (const id of ['admin-delivery-base', 'admin-delivery-range', 'admin-delivery-summary',
+    'admin-delivery-message', 'admin-delivery-months', 'admin-delivery-save',
+    'admin-delivery-reset', 'admin-delivery-prev', 'admin-delivery-next', 'admin-delivery-jump']) {
+    nodes.set(id, element());
+  }
+  const root = element({ base: '15', range: '4', initial: JSON.stringify({
+    estimate: { start_date: '2026-12-29', end_date: '2027-01-02' },
+    months: [{ year: 2026, month: 12, weeks: [] }, { year: 2027, month: 1, weeks: [] }]
+  }) });
+  root.querySelectorAll = () => [];
+  nodes.set('admin-delivery-widget', root);
+  runInNewContext(script, { document: {
+    getElementById: id => nodes.get(id) || null,
+    createElement: () => element()
+  }, Intl, Date, URLSearchParams, JSON, Number, String, Math });
+  assert.equal(nodes.get('admin-delivery-summary').textContent,
+    '29 de diciembre de 2026 – 2 de enero de 2027');
 });
 
 test('other admin pages are unaffected', () => {

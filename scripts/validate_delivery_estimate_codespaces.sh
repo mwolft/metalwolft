@@ -138,6 +138,7 @@ run_local node apps/web-next/lib/delivery-estimate.test.mjs
 run_local node apps/web-next/lib/delivery-revalidation-auth.test.mjs
 
 if [[ "${1:-}" == 'serve' ]]; then
+  run_local pipenv run python scripts/seed_delivery_commitments_demo.py
   echo 'Open the private port 3001 at /admin/ with the local demo credentials in this script.'
-  run_local python src/app.py
+  run_local pipenv run python src/app.py
 fi

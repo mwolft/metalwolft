@@ -243,7 +243,7 @@ from api.verifactu_record_service import (
     verifactu_system_identity_from_config,
 )
 from datetime import date, datetime, timezone, timedelta
-from sqlalchemy import and_, inspect, or_, update
+from sqlalchemy import and_, func, inspect, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
@@ -316,6 +316,41 @@ def _delivery_dashboard_ready():
     return {'quantity_four_to_five_days', 'quantity_six_or_more_days', 'hinged_product_days'} <= columns
 
 
+_PENDING_DELIVERY_STATUSES = frozenset({"pendiente", "fabricacion", "pintura", "embalaje", "enviado"})
+
+
+def _delivery_commitments(db_session, start_date, end_date):
+    """Aggregate paid physical units by committed date; the end bound is exclusive."""
+    rows = db_session.execute(
+        db.select(
+            Orders.estimated_delivery_at,
+            func.sum(OrderDetails.quantity),
+            func.count(Orders.id.distinct()),
+        )
+        .join(OrderDetails, OrderDetails.order_id == Orders.id)
+        .where(
+            Orders.estimated_delivery_at >= start_date,
+            Orders.estimated_delivery_at < end_date,
+            Orders.order_status.in_(_PENDING_DELIVERY_STATUSES),
+            OrderDetails.line_type == "physical",
+            OrderDetails.quantity > 0,
+            or_(
+                Orders.confirmed_order_context.has(
+                    ConfirmedOrderContext.payment_status == "confirmed"
+                ),
+                and_(
+                    ~Orders.confirmed_order_context.has(),
+                    Orders.checkout_session.has(
+                        CheckoutSessions.status.in_(FINAL_CHECKOUT_STATUSES)
+                    ),
+                ),
+            ),
+        )
+        .group_by(Orders.estimated_delivery_at)
+    ).all()
+    return {day: {'units': int(units), 'orders': int(orders)} for day, units, orders in rows}
+
+
 def _delivery_dashboard_preview(db_session, config, base_days, range_days, month_offset=0, *, today=None):
     today = today or madrid_today()
     proposed = SimpleNamespace(
@@ -326,6 +361,12 @@ def _delivery_dashboard_preview(db_session, config, base_days, range_days, month
     )
     estimate, delivery_day = estimate_with_calendar(db_session, proposed, today=today)
     first_month = today.year * 12 + today.month - 1 + month_offset
+    start_year, start_month_zero = divmod(first_month, 12)
+    end_year, end_month_zero = divmod(first_month + 2, 12)
+    commitments = _delivery_commitments(
+        db_session, date(start_year, start_month_zero + 1, 1),
+        date(end_year, end_month_zero + 1, 1),
+    )
     months = []
     for month_index in (first_month, first_month + 1):
         year, month_zero = divmod(month_index, 12)
@@ -343,6 +384,7 @@ def _delivery_dashboard_preview(db_session, config, base_days, range_days, month
                     'day': day_number, 'iso': day.isoformat(), 'today': day == today,
                     'in_range': estimate['start_date'] <= day.isoformat() <= estimate['end_date'],
                     'weekend': weekday >= 5, 'holiday': day in holidays,
+                    'commitment': commitments.get(day),
                 })
             weeks.append(days)
         months.append({'year': year, 'month': month, 'weeks': weeks})

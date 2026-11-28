@@ -3,7 +3,8 @@ import re
 import sys
 import unittest
 from unittest.mock import patch
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 from pathlib import Path
 
@@ -13,7 +14,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from flask import Flask
 
 from api import admin as admin_module
-from api.models import DeliveryEstimateConfig, DeliveryHolidayCalendar, Orders, db
+from api.models import (Categories, ConfirmedOrderContext, DeliveryEstimateConfig,
+                        DeliveryHolidayCalendar, OrderDetails, Orders, Products, WorkOrder, db)
 from api.delivery_estimate_service import madrid_today
 
 
@@ -112,6 +114,68 @@ class DashboardReliabilityTest(unittest.TestCase):
         response = self.client.get('/admin/', headers=self.auth())
         self.assertEqual(response.status_code, 200)
         self.assertIn('Falta confirmar el calendario BOE', response.get_data(as_text=True))
+
+    def test_delivery_commitments_count_paid_physical_units_by_date(self):
+        today = date(2026, 12, 1)
+        with self.app.app_context():
+            config = DeliveryEstimateConfig(delivery_days=15, range_days=4, is_active=True)
+            db.session.add(config)
+            db.session.add_all([
+                DeliveryHolidayCalendar(year=year, boe_url='https://www.boe.es/', is_complete=True)
+                for year in (2026, 2027)
+            ])
+            category = Categories(nombre='Demo', descripcion='Demo', slug='demo-delivery')
+            products = [Products(nombre=name, descripcion='Demo', slug=f'demo-{index}',
+                                 precio=1, categoria=category)
+                        for index, name in enumerate(('Modelo A', 'Modelo B'))]
+            db.session.add_all(products)
+            db.session.flush()
+
+            def order(number, status, delivery_day, lines, *, paid=True, manufactured=False):
+                item = Orders(locator=f'DC{number:04d}', total_amount=1,
+                              order_status=status, estimated_delivery_at=delivery_day)
+                db.session.add(item)
+                db.session.flush()
+                for product_index, quantity, line_type in lines:
+                    db.session.add(OrderDetails(order_id=item.id, product_id=products[product_index].id,
+                                                quantity=quantity, precio_total=1, line_type=line_type))
+                if paid:
+                    db.session.add(ConfirmedOrderContext(
+                        order_id=item.id, source='admin_external', quote_snapshot={},
+                        customer_snapshot={}, payment_method='external_other',
+                        payment_status='confirmed', payment_amount=Decimal('1.00')))
+                if manufactured:
+                    db.session.add(WorkOrder(order_id=item.id, schema_version=1, snapshot={},
+                                             created_by='test', manufactured_at=datetime(2026, 12, 10)))
+
+            target = date(2026, 12, 16)
+            order(1, 'pendiente', target, [(0, 3, 'physical'), (1, 1, 'physical'),
+                                         (0, 7, 'design_service')])
+            order(2, 'fabricacion', target, [(1, 2, 'physical')])
+            order(3, 'enviado', target, [(0, 1, 'physical')])
+            order(4, 'embalaje', target, [(1, 2, 'physical')], manufactured=True)
+            order(5, 'entregado', target, [(0, 8, 'physical')])
+            order(6, 'cancelado', target, [(0, 8, 'physical')])
+            order(7, 'pintura', target, [(0, 8, 'design_service')])
+            order(8, 'pintura', target, [(0, 8, 'physical')], paid=False)
+            order(9, 'pintura', None, [(0, 8, 'physical')])
+            order(10, 'pintura', date(2027, 1, 2), [(0, 4, 'physical')])
+            db.session.commit()
+
+            preview = admin_module._delivery_dashboard_preview(db.session, config, 15, 4, today=today)
+            changed = admin_module._delivery_dashboard_preview(db.session, config, 20, 6, today=today)
+            moved = admin_module._delivery_dashboard_preview(db.session, config, 15, 4,
+                                                               month_offset=1, today=today)
+
+            def cell(result, iso):
+                return next(day for month in result['months'] for week in month['weeks']
+                            for day in week if day and day['iso'] == iso)
+
+            self.assertEqual(cell(preview, target.isoformat())['commitment'], {'units': 9, 'orders': 4})
+            self.assertEqual(cell(changed, target.isoformat())['commitment'], {'units': 9, 'orders': 4})
+            self.assertEqual(cell(preview, '2027-01-02')['commitment'], {'units': 4, 'orders': 1})
+            self.assertEqual(cell(moved, '2027-01-02')['commitment'], {'units': 4, 'orders': 1})
+            self.assertIsNone(cell(preview, '2026-12-17')['commitment'])
 
     def test_complete_configuration_edit_revalidates_only_after_valid_save(self):
         with self.app.app_context():

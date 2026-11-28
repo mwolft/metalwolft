@@ -27,6 +27,20 @@
     month: 'long', year: 'numeric', timeZone: 'UTC'
   }).format(new Date(Date.UTC(year, month - 1, 1)));
 
+  const formatInterval = (startIso, endIso) => {
+    const [startYear, startMonth, startDay] = startIso.split('-').map(Number);
+    const [endYear, endMonth, endDay] = endIso.split('-').map(Number);
+    const month = (year, number) => new Intl.DateTimeFormat('es-ES', {
+      month: 'long', timeZone: 'UTC'
+    }).format(new Date(Date.UTC(year, number - 1, 1)));
+    if (startYear === endYear && startMonth === endMonth) {
+      return `${startDay} – ${endDay} de ${month(endYear, endMonth)} de ${endYear}`;
+    }
+    const start = `${startDay} de ${month(startYear, startMonth)}`;
+    const end = `${endDay} de ${month(endYear, endMonth)} de ${endYear}`;
+    return startYear === endYear ? `${start} – ${end}` : `${start} de ${startYear} – ${end}`;
+  };
+
   function renderMonth(month) {
     const section = document.createElement('div');
     section.className = 'admin-delivery__month';
@@ -45,8 +59,23 @@
       for (const day of week) {
         const cell = document.createElement('span');
         if (day) {
-          cell.textContent = String(day.day);
+          if (day.commitment?.units > 0) {
+            const dayNumber = document.createElement('span');
+            dayNumber.className = 'admin-delivery__day-number';
+            dayNumber.textContent = String(day.day);
+            const badge = document.createElement('span');
+            badge.className = 'admin-delivery__commitment';
+            badge.textContent = String(day.commitment.units);
+            const detail = `${day.commitment.units} ${day.commitment.units === 1 ? 'reja' : 'rejas'} · `
+              + `${day.commitment.orders} ${day.commitment.orders === 1 ? 'pedido' : 'pedidos'}`;
+            badge.title = detail;
+            badge.setAttribute('aria-label', detail);
+            cell.append(dayNumber, badge);
+          } else {
+            cell.textContent = String(day.day);
+          }
           cell.className = [
+            day.commitment?.units > 0 && 'admin-delivery__day--committed',
             day.weekend && 'admin-delivery__day--weekend',
             day.in_range && 'admin-delivery__day--range',
             day.holiday && 'admin-delivery__day--holiday',
@@ -73,7 +102,7 @@
     next.disabled = offset >= 36;
     monthsRoot.replaceChildren(...(preview?.months || []).map(renderMonth));
     if (preview) {
-      summary.textContent = `${preview.estimate.start_date} – ${preview.estimate.end_date}`;
+      summary.textContent = formatInterval(preview.estimate.start_date, preview.estimate.end_date);
       const startMonth = Number(preview.estimate.start_date.slice(0, 4)) * 12
         + Number(preview.estimate.start_date.slice(5, 7)) - 1;
       const endMonth = Number(preview.estimate.end_date.slice(0, 4)) * 12
