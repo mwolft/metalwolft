@@ -16,7 +16,7 @@ FAMILY_VARIANTS = {
     "reja-fija-essex", "reja-fija-idaho", "reja-puerta-albany",
     "reja-puerta-cortland", "reja-puerta-maryland",
 }
-PRICE_DEMO = "price-demo-model-1"
+PRICE_DEMO = "reja-tarifa-demo-1"
 
 
 def fetch(path):
@@ -31,11 +31,19 @@ if not any(category.get("slug") == CATEGORY for category in categories):
     raise SystemExit("BLOCKED: public test category is absent from /api/categories")
 
 products = fetch(f"/category/{CATEGORY}/products")
+if not isinstance(products, list) or any(not isinstance(product, dict) for product in products):
+    raise SystemExit("BLOCKED: category API did not return a list of product objects")
 by_slug = {product.get("slug"): product for product in products}
 required = FEATURED | HINGED | FAMILY_VARIANTS | {PRICE_DEMO}
 missing = required - by_slug.keys()
 if missing:
-    raise SystemExit("BLOCKED: synthetic catalog is missing " + ", ".join(sorted(missing)))
+    actual = sorted(slug for slug in by_slug if isinstance(slug, str))
+    raise SystemExit(
+        f"BLOCKED: category API returned {len(products)} products, "
+        f"{len(required) - len(missing)}/{len(required)} required slugs; "
+        "missing: " + ", ".join(sorted(missing)) + "; "
+        "first actual slugs: " + ", ".join(actual[:8])
+    )
 if any(by_slug[slug].get("opening_type") != "hinged" for slug in HINGED):
     raise SystemExit("BLOCKED: synthetic hinged product type is incorrect")
 if any(not by_slug[slug].get("available_for_sale") for slug in required):

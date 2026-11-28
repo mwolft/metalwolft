@@ -71,7 +71,7 @@ for path in ("revalidate-delivery-estimate", "revalidate-product-prices"):
 print("PASS: both revalidation endpoints reject missing and invalid credentials")
 
 delivery_page = WEB + "/plazos-entrega-rejas-a-medida"
-product_page = WEB + "/rejas-para-ventanas/price-demo-model-1"
+product_page = WEB + "/rejas-para-ventanas/reja-tarifa-demo-1"
 category_page = WEB + "/rejas-para-ventanas"
 
 
