@@ -83,7 +83,7 @@
     .admin-delivery__control button { min-width: 32px; }
     .admin-delivery__actions { display: flex; flex-wrap: wrap; gap: 7px; }
     .admin-delivery__summary { color: #205577; font-weight: 700; margin: 0; }
-    .admin-delivery__note, .admin-delivery__legend { color: #64748b; font-size: 11px; margin: 0; }
+    .admin-delivery__note { color: #64748b; font-size: 11px; margin: 0; }
     .admin-delivery__message { min-height: 18px; font-size: 12px; }
     .admin-delivery__message[hidden], .admin-delivery__jump[hidden] { display: none; }
     .admin-delivery__calendar-head { align-items: center; display: flex; justify-content: space-between; gap: 8px; }
@@ -92,8 +92,8 @@
     .admin-delivery__month h5 { color: var(--mw-admin-blue); margin: 4px 0 6px; text-transform: capitalize; }
     .admin-delivery__days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
     .admin-delivery__days span { border-radius: 4px; font-size: 11px; line-height: 24px; min-width: 0; }
-    .admin-delivery__days .admin-delivery__day--committed { position: relative; height: 26px; }
-    .admin-delivery__day--committed .admin-delivery__day-number { position: absolute; left: 3px; bottom: 1px; line-height: 12px; }
+    .admin-delivery__days .admin-delivery__day--committed { align-items: center; display: flex; justify-content: center; position: relative; height: 26px; }
+    .admin-delivery__day--committed .admin-delivery__day-number { line-height: 24px; }
     .admin-delivery__days .admin-delivery__commitment { position: absolute; top: 1px; right: 1px; border-radius: 8px; background: #173c5a; color: #fff; font-size: 9px; font-weight: 700; line-height: 13px; min-width: 13px; padding: 0 2px; text-align: center; }
     .admin-delivery__weekday { color: #64748b; font-weight: 700; }
     .admin-delivery__day--weekend { background: #f1f3f5; color: #73808d; }
@@ -233,7 +233,6 @@
                 <div class="admin-delivery__calendar">
                     <div class="admin-delivery__calendar-head">
                         <button class="btn btn-default btn-sm" type="button" id="admin-delivery-prev" aria-label="Meses anteriores">‹</button>
-                        <span class="admin-delivery__legend">Azul: hoy · Verde: intervalo · Gris: fin de semana · Borde: festivo nacional · Contador: rejas previstas</span>
                         <button class="btn btn-default btn-sm" type="button" id="admin-delivery-next" aria-label="Meses siguientes">›</button>
                     </div>
                     <div class="admin-delivery__months" id="admin-delivery-months"></div>

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const script = readFileSync(new URL('../src/static/js/admin_delivery_estimate.js', import.meta.url), 'utf8');
+const dashboard = readFileSync(new URL('../src/templates/admin/dashboard.html', import.meta.url), 'utf8');
 
 function element(dataset = {}) {
   return {
@@ -98,6 +99,40 @@ test('cross-year interval has natural Spanish dates', () => {
   }, Intl, Date, URLSearchParams, JSON, Number, String, Math });
   assert.equal(nodes.get('admin-delivery-summary').textContent,
     '29 de diciembre de 2026 – 2 de enero de 2027');
+});
+
+test('one-, two-, and three-digit counters leave the day centered and navigation intact', () => {
+  assert.match(dashboard, /admin-delivery__day--committed \{[^}]*align-items: center; display: flex; justify-content: center; position: relative; height: 26px;/);
+  assert.match(dashboard, /admin-delivery__commitment \{[^}]*position: absolute; top: 1px; right: 1px;/);
+  assert.doesNotMatch(dashboard, /admin-delivery__legend|Contador: rejas previstas/);
+  assert.match(dashboard, /id="admin-delivery-prev"/);
+  assert.match(dashboard, /id="admin-delivery-next"/);
+
+  for (const units of [7, 42, 123]) {
+    const nodes = new Map();
+    for (const id of ['admin-delivery-base', 'admin-delivery-range', 'admin-delivery-summary',
+      'admin-delivery-message', 'admin-delivery-months', 'admin-delivery-save',
+      'admin-delivery-reset', 'admin-delivery-prev', 'admin-delivery-next', 'admin-delivery-jump']) {
+      nodes.set(id, element());
+    }
+    const root = element({ base: '15', range: '4', initial: JSON.stringify({
+      estimate: { start_date: '2026-11-10', end_date: '2026-11-14' },
+      months: [{ year: 2026, month: 11, weeks: [[{
+        day: 10, iso: '2026-11-10', commitment: { units, orders: 3 }
+      }]] }, { year: 2026, month: 12, weeks: [] }]
+    }) });
+    root.querySelectorAll = () => [];
+    nodes.set('admin-delivery-widget', root);
+    runInNewContext(script, { document: {
+      getElementById: id => nodes.get(id) || null,
+      createElement: () => element()
+    }, Intl, Date, URLSearchParams, JSON, Number, String, Math });
+    const cell = nodes.get('admin-delivery-months').children[0].children[1].children[7];
+    assert.match(cell.className, /admin-delivery__day--committed/);
+    assert.equal(cell.children[0].textContent, '10');
+    assert.equal(cell.children[1].textContent, String(units));
+    assert.equal(cell.children[1].title, `${units} rejas · 3 pedidos`);
+  }
 });
 
 test('other admin pages are unaffected', () => {
