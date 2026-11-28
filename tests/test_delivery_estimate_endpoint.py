@@ -32,7 +32,7 @@ HAS_ENDPOINT_DEPS = all(
 if HAS_ENDPOINT_DEPS:
     from flask import Flask
 
-    from api.models import DeliveryEstimateConfig, db
+    from api.models import DeliveryEstimateConfig, DeliveryHolidayCalendar, DeliveryNationalHoliday, db
     from api.routes import api
 
 
@@ -53,12 +53,21 @@ class DeliveryEstimateEndpointTest(unittest.TestCase):
 
         with self.app.app_context():
             DeliveryEstimateConfig.__table__.create(db.engine)
+            DeliveryHolidayCalendar.__table__.create(db.engine)
+            DeliveryNationalHoliday.__table__.create(db.engine)
+            db.session.add_all([
+                DeliveryHolidayCalendar(year=year, boe_url='https://www.boe.es/', is_complete=True)
+                for year in range(2025, 2030)
+            ])
+            db.session.commit()
 
         self.client = self.app.test_client()
 
     def tearDown(self):
         with self.app.app_context():
             db.session.remove()
+            DeliveryNationalHoliday.__table__.drop(db.engine, checkfirst=True)
+            DeliveryHolidayCalendar.__table__.drop(db.engine, checkfirst=True)
             DeliveryEstimateConfig.__table__.drop(db.engine, checkfirst=True)
 
     def test_active_configuration_preserves_public_contract(self):

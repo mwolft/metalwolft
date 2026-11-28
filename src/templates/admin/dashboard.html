@@ -73,6 +73,31 @@
     .admin-dashboard__table td:last-child { font-weight: 600; white-space: nowrap; }
     .admin-dashboard__total { background: #f5f7f9; padding: 12px 16px; }
     .admin-dashboard__total strong { color: #172d44; display: block; font-size: 20px; }
+    .admin-delivery { margin-bottom: 15px; }
+    .admin-delivery .panel-heading { align-items: center; display: flex; justify-content: space-between; gap: 12px; }
+    .admin-delivery__layout { display: grid; grid-template-columns: minmax(220px, .8fr) minmax(0, 2fr); gap: 16px; }
+    .admin-delivery__controls { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .admin-delivery__control { align-items: center; display: flex; flex-wrap: wrap; gap: 7px; }
+    .admin-delivery__control label { flex: 1 1 110px; margin: 0; }
+    .admin-delivery__control output { min-width: 30px; text-align: center; font-weight: 700; }
+    .admin-delivery__control button { min-width: 32px; }
+    .admin-delivery__actions { display: flex; flex-wrap: wrap; gap: 7px; }
+    .admin-delivery__summary { color: #205577; font-weight: 700; margin: 0; }
+    .admin-delivery__note, .admin-delivery__legend { color: #64748b; font-size: 11px; margin: 0; }
+    .admin-delivery__message { min-height: 18px; font-size: 12px; }
+    .admin-delivery__message[hidden], .admin-delivery__jump[hidden] { display: none; }
+    .admin-delivery__calendar-head { align-items: center; display: flex; justify-content: space-between; gap: 8px; }
+    .admin-delivery__months { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .admin-delivery__month { min-width: 0; }
+    .admin-delivery__month h5 { color: var(--mw-admin-blue); margin: 4px 0 6px; text-transform: capitalize; }
+    .admin-delivery__days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
+    .admin-delivery__days span { border-radius: 4px; font-size: 11px; line-height: 24px; min-width: 0; }
+    .admin-delivery__weekday { color: #64748b; font-weight: 700; }
+    .admin-delivery__day--weekend { background: #f1f3f5; color: #73808d; }
+    .admin-delivery__day--holiday { box-shadow: inset 0 0 0 2px #c89a63; }
+    .admin-delivery__day--range { background: #e0f1e5; color: #205b36; font-weight: 700; }
+    .admin-delivery__day--range.admin-delivery__day--weekend { background: repeating-linear-gradient(135deg, #e0f1e5, #e0f1e5 4px, #eef2ee 4px, #eef2ee 8px); }
+    .admin-delivery__day--today { background: #205577; color: #fff; font-weight: 700; }
     .admin-production-queue .panel-heading {
         align-items: center;
         display: flex;
@@ -125,6 +150,7 @@
     .admin-production-queue__entry { overflow-wrap: anywhere; }
 
     @media (max-width: 767px) {
+        .admin-delivery__layout { grid-template-columns: minmax(0, 1fr); }
         .admin-dashboard__ads-totals { grid-template-columns: minmax(0, 1fr); }
         .admin-dashboard__config-grid { grid-template-columns: minmax(0, 1fr); }
         .admin-dashboard__real-charts { grid-template-columns: minmax(0, 1fr); }
@@ -147,6 +173,7 @@
         .admin-production-queue__action { justify-self: start; }
     }
     @media (max-width: 420px) {
+        .admin-delivery__months { grid-template-columns: minmax(0, 1fr); }
         .admin-dashboard__config-row-head { font-size: 12px; }
         .admin-dashboard__links { grid-template-columns: 1fr; }
         .admin-dashboard__card { padding: 13px; }
@@ -167,6 +194,52 @@
 {% endmacro %}
 <div class="container-fluid admin-dashboard" style="margin-top:10px;">
     <h3 style="margin-bottom:15px;"><b>Resumen de gestión</b></h3>
+    <section class="panel panel-default admin-delivery" aria-labelledby="admin-delivery-title">
+        <div class="panel-heading">
+            <strong id="admin-delivery-title">Previsión comercial de entrega</strong>
+            <a href="{{ url_for('deliveryestimateconfig.index_view') }}">Configuración completa</a>
+        </div>
+        <div class="panel-body">
+            {% if delivery_config %}
+            <div id="admin-delivery-widget" class="admin-delivery__layout"
+                 data-preview-url="{{ delivery_preview_url }}" data-save-url="{{ delivery_save_url }}"
+                 data-csrf="{{ delivery_csrf }}" data-base="{{ delivery_config.delivery_days }}"
+                 data-range="{{ delivery_config.range_days }}"
+                 data-initial='{{ delivery_preview | tojson }}'>
+                <div class="admin-delivery__controls">
+                    <p class="admin-delivery__summary" id="admin-delivery-summary">{% if delivery_preview %}{{ delivery_preview.estimate.start_date }} – {{ delivery_preview.estimate.end_date }}{% else %}Previsión no disponible{% endif %}</p>
+                    <div class="admin-delivery__control">
+                        <label for="admin-delivery-base">Plazo base</label>
+                        <button class="btn btn-default btn-sm" type="button" data-adjust="base:-1" aria-label="Reducir plazo base">−</button>
+                        <output id="admin-delivery-base">{{ delivery_config.delivery_days }}</output>
+                        <button class="btn btn-default btn-sm" type="button" data-adjust="base:1" aria-label="Aumentar plazo base">+</button>
+                    </div>
+                    <div class="admin-delivery__control">
+                        <label for="admin-delivery-range">Amplitud</label>
+                        <button class="btn btn-default btn-sm" type="button" data-adjust="range:-1" aria-label="Reducir amplitud">−</button>
+                        <output id="admin-delivery-range">{{ delivery_config.range_days }}</output>
+                        <button class="btn btn-default btn-sm" type="button" data-adjust="range:1" aria-label="Aumentar amplitud">+</button>
+                    </div>
+                    <div class="admin-delivery__actions">
+                        <button class="btn btn-primary btn-sm" type="button" id="admin-delivery-save" disabled>Guardar cambios</button>
+                        <button class="btn btn-default btn-sm" type="button" id="admin-delivery-reset" disabled>Cancelar</button>
+                    </div>
+                    <p class="admin-delivery__note">Días naturales. Solo afecta a nuevas estimaciones.</p>
+                    <p class="admin-delivery__message" id="admin-delivery-message" role="status" aria-live="polite">{{ delivery_error or '' }}</p>
+                </div>
+                <div class="admin-delivery__calendar">
+                    <div class="admin-delivery__calendar-head">
+                        <button class="btn btn-default btn-sm" type="button" id="admin-delivery-prev" aria-label="Meses anteriores">‹</button>
+                        <span class="admin-delivery__legend">Azul: hoy · Verde: intervalo · Gris: fin de semana · Borde: festivo nacional</span>
+                        <button class="btn btn-default btn-sm" type="button" id="admin-delivery-next" aria-label="Meses siguientes">›</button>
+                    </div>
+                    <div class="admin-delivery__months" id="admin-delivery-months"></div>
+                    <button class="btn btn-link btn-sm admin-delivery__jump" type="button" id="admin-delivery-jump" hidden>Ir al intervalo</button>
+                </div>
+            </div>
+            {% else %}<p class="text-muted">{{ delivery_error }}</p>{% endif %}
+        </div>
+    </section>
     <div class="panel panel-primary admin-production-queue" style="margin-bottom:15px;">
         <div class="panel-heading">
             <strong>PENDIENTES DE FABRICAR</strong>
@@ -580,5 +653,6 @@
 <script src="{{ url_for('static', filename='js/admin_configurations.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_product_evolution.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_google_ads_monthly.js') }}"></script>
+<script src="{{ url_for('static', filename='js/admin_delivery_estimate.js') }}"></script>
 
 {% endblock %}

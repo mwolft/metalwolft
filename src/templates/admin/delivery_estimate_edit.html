@@ -1,0 +1,5 @@
+{% extends 'admin/model/edit.html' %}
+{% block body %}
+  {{ super() }}
+  <p><a class="btn btn-default" href="{{ url_for('deliveryestimateconfig.preview', config_id=model.id) }}">Simular plazo de entrega</a></p>
+{% endblock %}

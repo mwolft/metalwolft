@@ -3,10 +3,13 @@ import math
 import os
 import re
 import secrets
+import calendar
 from datetime import date
 from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
+from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 from flask import request, Response, current_app, send_file, flash, redirect, session, url_for, render_template, jsonify
 from flask_admin import Admin, AdminIndexView, BaseView, expose
@@ -14,7 +17,7 @@ from flask_admin.actions import action
 from markupsafe import Markup, escape
 from flask_admin.contrib.sqla import ModelView
 from flask_admin.contrib.sqla.form import InlineModelConverter, InlineModelFormList
-from flask_admin.form import RenderTemplateWidget
+from flask_admin.form import RenderTemplateWidget, SecureForm
 from flask_admin.model.template import EndpointLinkRowAction
 from wtforms import Form, validators
 from wtforms.fields import (
@@ -32,6 +35,7 @@ from .models import (
     Categories, Subcategories, Cart,
     Orders, OrderDetails, Favorites,
     Posts, Comments, Invoices, VeriFactuRecord, DeliveryEstimateConfig,
+    DeliveryHolidayCalendar, DeliveryNationalHoliday,
     GoogleAdsMonthlySpend, GoogleAdsMonthlySpendChange, GoogleAdsImportedMonthlyCost, GoogleAdsPurchaseMonthly, DesignServiceConfig, DesignServicePriceTier, DesignRequest,
     AccountingEntry, SupplierInvoice, SupplierInvoiceDocument, SupplierInvoiceExtraction,
     SupplierInvoiceTaxBreakdown,
@@ -44,6 +48,11 @@ from api.accounting_excel_service import (
     export_sales_accounting_entries,
 )
 from api.commercial_orders_export_service import build_workbook, iter_orders
+from api.delivery_estimate_service import (
+    DeliveryCalendarUnavailable, active_delivery_config,
+    confirmed_holidays, estimate_with_calendar, madrid_today,
+)
+from api.delivery_estimate_cache import revalidate_delivery_estimate_cache
 from api.product_image_order_service import (
     ProductImageOrderError, image_order_entries, save_product_image_order,
 )
@@ -234,7 +243,7 @@ from api.verifactu_record_service import (
     verifactu_system_identity_from_config,
 )
 from datetime import date, datetime, timezone, timedelta
-from sqlalchemy import and_, inspect, or_
+from sqlalchemy import and_, inspect, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
@@ -299,6 +308,48 @@ def _format_madrid_time(value):
     return utc_value.astimezone(ZoneInfo('Europe/Madrid')).strftime('%d/%m %H:%M')
 
 
+def _delivery_dashboard_ready():
+    inspector = inspect(db.engine)
+    if not inspector.has_table('delivery_estimate_config') or not inspector.has_table('delivery_holiday_calendar'):
+        return False
+    columns = {column['name'] for column in inspector.get_columns('delivery_estimate_config')}
+    return {'quantity_four_to_five_days', 'quantity_six_or_more_days', 'hinged_product_days'} <= columns
+
+
+def _delivery_dashboard_preview(db_session, config, base_days, range_days, month_offset=0, *, today=None):
+    today = today or madrid_today()
+    proposed = SimpleNamespace(
+        delivery_days=base_days, range_days=range_days, is_active=True,
+        quantity_four_to_five_days=config.quantity_four_to_five_days,
+        quantity_six_or_more_days=config.quantity_six_or_more_days,
+        hinged_product_days=config.hinged_product_days,
+    )
+    estimate, delivery_day = estimate_with_calendar(db_session, proposed, today=today)
+    first_month = today.year * 12 + today.month - 1 + month_offset
+    months = []
+    for month_index in (first_month, first_month + 1):
+        year, month_zero = divmod(month_index, 12)
+        month = month_zero + 1
+        holidays = confirmed_holidays(db_session, year, year)
+        weeks = []
+        for week in calendar.monthcalendar(year, month):
+            days = []
+            for weekday, day_number in enumerate(week):
+                if not day_number:
+                    days.append(None)
+                    continue
+                day = date(year, month, day_number)
+                days.append({
+                    'day': day_number, 'iso': day.isoformat(), 'today': day == today,
+                    'in_range': estimate['start_date'] <= day.isoformat() <= estimate['end_date'],
+                    'weekend': weekday >= 5, 'holiday': day in holidays,
+                })
+            weeks.append(days)
+        months.append({'year': year, 'month': month, 'weeks': weeks})
+    return {'estimate': estimate, 'delivery_date': delivery_day.isoformat(),
+            'months': months, 'month_offset': month_offset}
+
+
 # ========================== VISTA PRINCIPAL PROTEGIDA (ÚNICA) ==========================
 class SecureAdminIndexView(AdminIndexView):
 
@@ -319,6 +370,25 @@ class SecureAdminIndexView(AdminIndexView):
 
         from datetime import datetime, timezone
         from sqlalchemy import func, extract
+
+        delivery_config = delivery_preview = None
+        delivery_error = None
+        if not _delivery_dashboard_ready():
+            delivery_error = 'La previsión comercial estará disponible tras aplicar su migración.'
+        else:
+            try:
+                delivery_config = active_delivery_config(db.session)
+                if delivery_config:
+                    delivery_preview = _delivery_dashboard_preview(
+                        db.session, delivery_config, delivery_config.delivery_days, delivery_config.range_days)
+                else:
+                    delivery_error = 'No hay una configuración de entrega activa.'
+            except (ValueError, DeliveryCalendarUnavailable) as exc:
+                delivery_error = str(exc)
+        delivery_csrf = session.get('delivery_dashboard_csrf')
+        if not delivery_csrf:
+            delivery_csrf = secrets.token_urlsafe(32)
+            session['delivery_dashboard_csrf'] = delivery_csrf
 
         analytics_period_kind = request.args.get('period', 'all')
         analytics_date_from = request.args.get('date_from')
@@ -489,8 +559,75 @@ class SecureAdminIndexView(AdminIndexView):
             aeat_unified_url=self.get_url('.unified_aeat_ledger'),
             manual_orders_url=url_for('manualorderdraft.index_view'),
             pending_manufacturing=pending_manufacturing,
+            delivery_config=delivery_config,
+            delivery_preview=delivery_preview,
+            delivery_error=delivery_error,
+            delivery_csrf=delivery_csrf,
+            delivery_preview_url=self.get_url('.preview_delivery_estimate'),
+            delivery_save_url=self.get_url('.save_delivery_estimate'),
         )
         return (html, 400) if analytics_error or rank_error or config_error or (ads_error and not ads_unavailable) else html
+
+    @expose('/delivery-estimate/preview')
+    def preview_delivery_estimate(self):
+        if not _delivery_dashboard_ready():
+            return jsonify({'error': 'La migración de entrega estimada está pendiente.'}), 503
+        try:
+            config = active_delivery_config(db.session)
+            if config is None:
+                return jsonify({'error': 'No hay una configuración activa.'}), 404
+            base = int(request.args.get('delivery_days', ''))
+            width = int(request.args.get('range_days', ''))
+            offset = int(request.args.get('month_offset', '0'))
+            if not 0 <= base <= 365 or not 0 <= width <= 365 or not -12 <= offset <= 36:
+                raise ValueError('Los plazos o el mes solicitado no son válidos.')
+            return jsonify(_delivery_dashboard_preview(db.session, config, base, width, offset))
+        except (ValueError, DeliveryCalendarUnavailable) as exc:
+            return jsonify({'error': str(exc)}), 400
+
+    @expose('/delivery-estimate/save', methods=['POST'])
+    def save_delivery_estimate(self):
+        token = session.get('delivery_dashboard_csrf')
+        supplied = request.form.get('csrf_token')
+        if not token or not supplied or not hmac.compare_digest(str(token), str(supplied)):
+            return jsonify({'error': 'Formulario caducado. Recarga la página.'}), 400
+        if not _delivery_dashboard_ready():
+            return jsonify({'error': 'La migración de entrega estimada está pendiente.'}), 503
+        try:
+            config = active_delivery_config(db.session)
+            if config is None:
+                return jsonify({'error': 'No hay una configuración activa.'}), 409
+            base = int(request.form.get('delivery_days', ''))
+            width = int(request.form.get('range_days', ''))
+            old_base = int(request.form.get('original_delivery_days', ''))
+            old_width = int(request.form.get('original_range_days', ''))
+            if not 0 <= base <= 365 or not 0 <= width <= 365:
+                raise ValueError('Los plazos deben estar entre 0 y 365 días.')
+            if (config.delivery_days, config.range_days) != (old_base, old_width):
+                return jsonify({'error': 'Los plazos cambiaron en otra sesión. Recarga la página.'}), 409
+            preview = _delivery_dashboard_preview(db.session, config, base, width)
+            updated = db.session.execute(
+                update(DeliveryEstimateConfig)
+                .where(DeliveryEstimateConfig.id == config.id,
+                       DeliveryEstimateConfig.is_active.is_(True),
+                       DeliveryEstimateConfig.delivery_days == old_base,
+                       DeliveryEstimateConfig.range_days == old_width)
+                .values(delivery_days=base, range_days=width)
+                .execution_options(synchronize_session=False)
+            )
+            if updated.rowcount != 1:
+                db.session.rollback()
+                return jsonify({'error': 'Los plazos cambiaron en otra sesión. Recarga la página.'}), 409
+            db.session.commit()
+            revalidated = revalidate_delivery_estimate_cache(current_app.logger)
+            return jsonify({'saved': True, 'preview': preview, 'cache_revalidated': revalidated})
+        except (ValueError, DeliveryCalendarUnavailable) as exc:
+            db.session.rollback()
+            return jsonify({'error': str(exc)}), 400
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception('delivery_dashboard_save_failed')
+            return jsonify({'error': 'No se han podido guardar los plazos.'}), 500
 
     @expose('/ads-import', methods=['GET', 'POST'])
     def import_google_ads_csv(self):
@@ -782,6 +919,118 @@ class SafeModelView(SecureModelView):
     """
     can_delete = True
     action_disallowed_list = []   # asegura que 'delete' esté permitido
+
+
+class DeliveryEstimateCacheInvalidationMixin:
+    form_base_class = SecureForm
+
+    def _notify_delivery_cache(self):
+        if not revalidate_delivery_estimate_cache(current_app.logger):
+            flash('Cambios guardados, pero la actualización de la previsión pública está pendiente.', 'warning')
+
+    def create_model(self, form):
+        result = super().create_model(form)
+        if result:
+            self._notify_delivery_cache()
+        return result
+
+    def update_model(self, form, model):
+        result = super().update_model(form, model)
+        if result:
+            self._notify_delivery_cache()
+        return result
+
+    def delete_model(self, model):
+        result = super().delete_model(model)
+        if result:
+            self._notify_delivery_cache()
+        return result
+
+
+class DeliveryEstimateConfigAdminView(DeliveryEstimateCacheInvalidationMixin, SafeModelView):
+    can_delete = False
+    edit_template = 'admin/delivery_estimate_edit.html'
+    form_columns = ('delivery_days', 'range_days', 'quantity_four_to_five_days',
+                    'quantity_six_or_more_days', 'hinged_product_days', 'is_active')
+    column_labels = {
+        'delivery_days': 'Plazo base (días naturales)',
+        'range_days': 'Amplitud del intervalo (días naturales)',
+        'quantity_four_to_five_days': 'Suplemento 4–5 rejas (días)',
+        'quantity_six_or_more_days': 'Suplemento 6 o más rejas (días)',
+        'hinged_product_days': 'Suplemento por abatibles (días)',
+        'is_active': 'Configuración activa',
+    }
+    form_args = {
+        field: {'validators': [validators.InputRequired(), validators.NumberRange(min=0, max=365)]}
+        for field in ('delivery_days', 'range_days', 'quantity_four_to_five_days',
+                      'quantity_six_or_more_days', 'hinged_product_days')
+    }
+
+    def on_model_change(self, form, model, is_created):
+        if model.is_active and self.session.query(DeliveryEstimateConfig.id).filter(
+            DeliveryEstimateConfig.is_active.is_(True), DeliveryEstimateConfig.id != model.id
+        ).first():
+            raise ValueError('Ya existe una configuración de entrega activa.')
+        return super().on_model_change(form, model, is_created)
+
+    @expose('/preview/')
+    def preview(self):
+        config_id = request.args.get('config_id', type=int)
+        config = self.session.get(DeliveryEstimateConfig, config_id) if config_id else None
+        if config is None:
+            return Response('Configuración no encontrada', 404)
+        try:
+            quantity = int(request.args.get('quantity', '1'))
+            if quantity < 1 or quantity > 100:
+                raise ValueError('Indica entre 1 y 100 rejas.')
+            hinged = request.args.get('hinged') == '1'
+            line = SimpleNamespace(quantity=quantity, product=SimpleNamespace(
+                opening_type='hinged' if hinged else 'fixed'))
+            estimate, delivery_day = estimate_with_calendar(self.session, config, [line],
+                                                            include_adjustments=True)
+            error = None
+        except (ValueError, DeliveryCalendarUnavailable) as exc:
+            estimate = delivery_day = None
+            error = str(exc)
+            quantity = request.args.get('quantity', '1')
+            hinged = request.args.get('hinged') == '1'
+        return self.render('admin/delivery_estimate_preview.html', config=config, quantity=quantity,
+                           hinged=hinged, estimate=estimate, delivery_day=delivery_day, error=error)
+
+
+class DeliveryHolidayCalendarAdminView(DeliveryEstimateCacheInvalidationMixin, SafeModelView):
+    can_delete = False
+    form_columns = ('year', 'boe_url', 'is_complete')
+    column_labels = {'year': 'Año', 'boe_url': 'Publicación oficial BOE',
+                     'is_complete': 'Calendario revisado y completo'}
+    form_args = {'year': {'validators': [validators.InputRequired(), validators.NumberRange(min=2000, max=2100)]}}
+
+    def on_model_change(self, form, model, is_created):
+        url = urlsplit(model.boe_url or '')
+        if (url.scheme != 'https' or url.hostname not in ('boe.es', 'www.boe.es')
+                or not re.search(r'(?:^|&)id=BOE-A-\d{4}-\d+(?:&|$)', url.query)):
+            raise ValueError('Indica la URL HTTPS de la resolución oficial BOE-A correspondiente.')
+        if model.is_complete and not self.session.query(DeliveryNationalHoliday.id).filter_by(year=model.year).first():
+            raise ValueError('Añade los festivos nacionales antes de confirmar el año.')
+        return super().on_model_change(form, model, is_created)
+
+
+class DeliveryNationalHolidayAdminView(DeliveryEstimateCacheInvalidationMixin, SafeModelView):
+    form_columns = ('year', 'day', 'name')
+    column_labels = {'year': 'Año BOE', 'day': 'Fecha', 'name': 'Festivo nacional común'}
+
+    def on_model_change(self, form, model, is_created):
+        calendar = self.session.get(DeliveryHolidayCalendar, model.year)
+        if not calendar or calendar.is_complete:
+            raise ValueError('Crea un año sin confirmar o desconfírmalo antes de editar sus festivos.')
+        if model.day is None or model.day.year != model.year:
+            raise ValueError('La fecha debe pertenecer al año indicado.')
+        return super().on_model_change(form, model, is_created)
+
+    def on_model_delete(self, model):
+        if model.calendar.is_complete:
+            raise ValueError('Desconfirma el año antes de retirar un festivo.')
+        return super().on_model_delete(model)
 
 
 class GoogleAdsMonthlySpendAdminView(SafeModelView):
@@ -6007,5 +6256,7 @@ def setup_admin(app):
 
     admin.add_view(SafeModelView(Posts, db.session, name="Publicaciones", category="Contenido"))
 
-    admin.add_view(SafeModelView(DeliveryEstimateConfig, db.session, name="Entrega estimada", category="Configuración"))
+    admin.add_view(DeliveryEstimateConfigAdminView(DeliveryEstimateConfig, db.session, name="Entrega estimada", category="Configuración"))
+    admin.add_view(DeliveryHolidayCalendarAdminView(DeliveryHolidayCalendar, db.session, name="Calendarios BOE", category="Configuración"))
+    admin.add_view(DeliveryNationalHolidayAdminView(DeliveryNationalHoliday, db.session, name="Festivos nacionales", category="Configuración"))
     admin.add_view(GoogleAdsMonthlySpendAdminView(GoogleAdsMonthlySpend, db.session, name="Google Ads", category="Configuración"))

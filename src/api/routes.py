@@ -79,7 +79,9 @@ from api.product_lifecycle import (
     resolve_publicly_accessible_product_by_slugs,
 )
 from api.checkout_cart_cleanup import cleanup_cart_lines_from_checkout_quote
-from api.delivery_estimate_service import build_delivery_estimate
+from api.delivery_estimate_service import (
+    DeliveryCalendarUnavailable, active_delivery_config, estimate_with_calendar,
+)
 from api.checkout_payment_security import is_modifiable_stripe_checkout_session
 from api.checkout_analytics import (
     CheckoutAnalyticsSnapshotError,
@@ -1459,7 +1461,7 @@ def _finalize_order_from_checkout_quote(user, checkout_quote, customer_snapshot,
 @api.route('/delivery-estimate', methods=['GET'])
 def get_delivery_estimate():
     try:
-        config = DeliveryEstimateConfig.query.filter_by(is_active=True).first()
+        config = active_delivery_config(db.session)
         if not config:
             response = jsonify({"is_active": False})
             response.headers['Access-Control-Allow-Origin'] = '*'
@@ -1470,6 +1472,9 @@ def get_delivery_estimate():
         response.headers['Access-Control-Allow-Origin'] = '*'
         response.headers['Access-Control-Expose-Headers'] = 'Authorization'
         return response, 200
+    except DeliveryCalendarUnavailable:
+        current_app.logger.warning("delivery_calendar_unavailable")
+        return jsonify({"message": "Calendario de reparto pendiente de configurar"}), 503
     except Exception as error:
         current_app.logger.error(
             "delivery_estimate_lookup_failed error_type=%s",
@@ -1486,7 +1491,7 @@ def get_delivery_estimate():
 def get_cart_delivery_estimate():
     try:
         current_user = get_jwt_identity()
-        config = DeliveryEstimateConfig.query.filter_by(is_active=True).first()
+        config = active_delivery_config(db.session)
         if not config:
             response = jsonify({"is_active": False})
             response.headers['Access-Control-Allow-Origin'] = '*'
@@ -1497,17 +1502,18 @@ def get_cart_delivery_estimate():
 
         cart_items = Cart.query.filter_by(usuario_id=current_user['user_id']).all()
         response = jsonify(
-            build_delivery_estimate(
-                config,
-                cart_items=cart_items,
-                include_adjustments=True,
-            )
+            estimate_with_calendar(db.session, config, cart_items, include_adjustments=True)[0]
         )
         response.headers['Access-Control-Allow-Origin'] = '*'
         response.headers['Access-Control-Expose-Headers'] = 'Authorization'
         response.headers['Cache-Control'] = 'private, no-store'
         response.headers['Vary'] = 'Authorization'
         return response, 200
+    except DeliveryCalendarUnavailable:
+        current_app.logger.warning("delivery_calendar_unavailable")
+        response = jsonify({"message": "Calendario de reparto pendiente de configurar"})
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response, 503
     except Exception as error:
         current_app.logger.error(
             "cart_delivery_estimate_lookup_failed error_type=%s",

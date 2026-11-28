@@ -1,0 +1,44 @@
+-- Local Codespaces fixture only. Dates common to every Spanish territory in the BOE annexes.
+BEGIN;
+DO $$
+BEGIN
+    IF current_database() <> 'metalwolft_delivery_phase1_test' OR current_user <> 'gitpod' THEN
+        RAISE EXCEPTION 'Refusing to seed a non-local delivery test database';
+    END IF;
+END $$;
+
+INSERT INTO delivery_holiday_calendar (year, boe_url, is_complete) VALUES
+  (2026, 'https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-21667', false),
+  (2027, 'https://www.boe.es/diario_boe/txt.php?id=BOE-A-2026-21254', false)
+ON CONFLICT (year) DO NOTHING;
+
+INSERT INTO delivery_national_holiday (year, day, name) VALUES
+  (2026, '2026-01-01', 'Ano Nuevo'),
+  (2026, '2026-01-06', 'Epifania del Senor'),
+  (2026, '2026-04-03', 'Viernes Santo'),
+  (2026, '2026-05-01', 'Fiesta del Trabajo'),
+  (2026, '2026-08-15', 'Asuncion de la Virgen'),
+  (2026, '2026-10-12', 'Fiesta Nacional de Espana'),
+  (2026, '2026-12-08', 'Inmaculada Concepcion'),
+  (2026, '2026-12-25', 'Natividad del Senor'),
+  (2027, '2027-01-01', 'Ano Nuevo'),
+  (2027, '2027-01-06', 'Epifania del Senor'),
+  (2027, '2027-03-26', 'Viernes Santo'),
+  (2027, '2027-05-01', 'Fiesta del Trabajo'),
+  (2027, '2027-10-12', 'Fiesta Nacional de Espana'),
+  (2027, '2027-11-01', 'Todos los Santos'),
+  (2027, '2027-12-06', 'Dia de la Constitucion Espanola'),
+  (2027, '2027-12-08', 'Inmaculada Concepcion'),
+  (2027, '2027-12-25', 'Natividad del Senor')
+ON CONFLICT (day) DO NOTHING;
+
+DO $$
+BEGIN
+    IF (SELECT count(*) FROM delivery_national_holiday WHERE year = 2026) <> 8
+       OR (SELECT count(*) FROM delivery_national_holiday WHERE year = 2027) <> 9 THEN
+        RAISE EXCEPTION 'Calendar differs from reviewed BOE dates; no year was confirmed';
+    END IF;
+END $$;
+
+UPDATE delivery_holiday_calendar SET is_complete = true WHERE year IN (2026, 2027);
+COMMIT;

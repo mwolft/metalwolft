@@ -1,0 +1,22 @@
+{% extends 'admin/master.html' %}
+{% block body %}
+<div class="container-fluid">
+  <h1>Simular entrega estimada</h1>
+  <form method="get" class="form-inline">
+    <input type="hidden" name="config_id" value="{{ config.id }}">
+    <label for="quantity">Número de rejas</label>
+    <input class="form-control" id="quantity" name="quantity" type="number" min="1" max="100" value="{{ quantity }}" required>
+    <label for="hinged"><input id="hinged" name="hinged" type="checkbox" value="1" {% if hinged %}checked{% endif %}> Alguna abatible</label>
+    <button class="btn btn-primary" type="submit">Previsualizar</button>
+  </form>
+  {% if error %}<p class="alert alert-warning" role="alert">{{ error }}</p>{% endif %}
+  {% if estimate %}
+  <dl>
+    <dt>Plazo base</dt><dd>{{ config.delivery_days }} días naturales</dd>
+    <dt>Suplementos</dt><dd>{% if estimate.adjustments %}{% for item in estimate.adjustments %}{{ item.message }} {% endfor %}{% else %}Ninguno{% endif %}</dd>
+    <dt>Intervalo</dt><dd>{{ estimate.start_date }} a {{ estimate.end_date }}</dd>
+    <dt>Fecha individual</dt><dd>{{ delivery_day.strftime('%d/%m/%Y') }} · {{ ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'][delivery_day.weekday()] }}</dd>
+  </dl>
+  {% endif %}
+</div>
+{% endblock %}

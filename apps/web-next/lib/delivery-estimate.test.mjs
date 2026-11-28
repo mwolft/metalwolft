@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   DELIVERY_ESTIMATE_REVALIDATE_SECONDS,
+  DELIVERY_ESTIMATE_CACHE_TAG,
   fetchDeliveryEstimate,
   formatCartDeliveryDateRangeEs,
   formatCivilDateEs,
@@ -30,7 +31,10 @@ const validEstimate = {
 
   assert.deepEqual(estimate, validEstimate);
   assert.equal(capturedUrl, "https://api.example.test/api/delivery-estimate");
-  assert.deepEqual(capturedInit.next, { revalidate: DELIVERY_ESTIMATE_REVALIDATE_SECONDS });
+  assert.deepEqual(capturedInit.next, {
+    revalidate: DELIVERY_ESTIMATE_REVALIDATE_SECONDS,
+    tags: [DELIVERY_ESTIMATE_CACHE_TAG]
+  });
 }
 
 for (const status of [404, 500, 503]) {

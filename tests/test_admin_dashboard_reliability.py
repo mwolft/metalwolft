@@ -1,7 +1,9 @@
 import base64
+import re
 import sys
 import unittest
-from datetime import datetime, timezone
+from unittest.mock import patch
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
 
@@ -11,7 +13,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from flask import Flask
 
 from api import admin as admin_module
-from api.models import Orders, db
+from api.models import DeliveryEstimateConfig, DeliveryHolidayCalendar, Orders, db
+from api.delivery_estimate_service import madrid_today
 
 
 class DashboardReliabilityTest(unittest.TestCase):
@@ -49,6 +52,89 @@ class DashboardReliabilityTest(unittest.TestCase):
                 admin_module.ADMIN_USER, admin_module.ADMIN_PW = username, password
                 self.assertEqual(self.client.get("/admin/").status_code, 401)
                 self.assertEqual(self.client.get("/admin/orders/").status_code, 401)
+
+    def test_delivery_quick_controls_preview_and_save_only_on_post(self):
+        today = madrid_today()
+        with self.app.app_context():
+            config = DeliveryEstimateConfig(delivery_days=18, range_days=4, is_active=True)
+            db.session.add(config)
+            db.session.add_all([
+                DeliveryHolidayCalendar(year=year, boe_url='https://www.boe.es/', is_complete=True)
+                for year in range(today.year, today.year + 3)
+            ])
+            db.session.commit()
+
+        self.assertEqual(self.client.get('/admin/delivery-estimate/preview').status_code, 401)
+        dashboard = self.client.get('/admin/', headers=self.auth())
+        self.assertEqual(dashboard.status_code, 200)
+        html = dashboard.get_data(as_text=True)
+        self.assertLess(html.index('Previsión comercial de entrega'), html.index('PENDIENTES DE FABRICAR'))
+        self.assertIn('data-base="18"', html)
+        self.assertIn('data-range="4"', html)
+
+        preview = self.client.get('/admin/delivery-estimate/preview?delivery_days=20&range_days=3',
+                                  headers=self.auth())
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(len(preview.get_json()['months']), 2)
+        self.assertEqual(preview.get_json()['estimate']['start_date'],
+                         (today + timedelta(days=20)).isoformat())
+        with self.app.app_context():
+            config = DeliveryEstimateConfig.query.one()
+            self.assertEqual((config.delivery_days, config.range_days), (18, 4))
+
+        with self.client.session_transaction() as browser_session:
+            csrf_token = browser_session['delivery_dashboard_csrf']
+        form = {'delivery_days': '20', 'range_days': '3',
+                'original_delivery_days': '18', 'original_range_days': '4'}
+        self.assertEqual(self.client.post('/admin/delivery-estimate/save', data=form,
+                                          headers=self.auth()).status_code, 400)
+        rejected = self.client.post('/admin/delivery-estimate/save', data={**form, 'csrf_token': csrf_token,
+                                    'delivery_days': '-1'}, headers=self.auth())
+        self.assertEqual(rejected.status_code, 400)
+        with patch('api.admin.revalidate_delivery_estimate_cache', return_value=True) as notify:
+            saved = self.client.post('/admin/delivery-estimate/save', data={**form, 'csrf_token': csrf_token},
+                                     headers=self.auth())
+            notify.assert_called_once()
+        self.assertEqual(saved.status_code, 200)
+        self.assertTrue(saved.get_json()['saved'])
+        self.assertTrue(saved.get_json()['cache_revalidated'])
+        stale = self.client.post('/admin/delivery-estimate/save', data={**form, 'csrf_token': csrf_token},
+                                 headers=self.auth())
+        self.assertEqual(stale.status_code, 409)
+        with self.app.app_context():
+            config = DeliveryEstimateConfig.query.one()
+            self.assertEqual((config.delivery_days, config.range_days), (20, 3))
+
+    def test_delivery_preview_requires_confirmed_calendar(self):
+        with self.app.app_context():
+            db.session.add(DeliveryEstimateConfig(delivery_days=15, range_days=4, is_active=True))
+            db.session.commit()
+        response = self.client.get('/admin/', headers=self.auth())
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('Falta confirmar el calendario BOE', response.get_data(as_text=True))
+
+    def test_complete_configuration_edit_revalidates_only_after_valid_save(self):
+        with self.app.app_context():
+            config = DeliveryEstimateConfig(delivery_days=18, range_days=4, is_active=True)
+            db.session.add(config)
+            db.session.commit()
+            config_id = config.id
+        edit_url = f'/admin/deliveryestimateconfig/edit/?id={config_id}'
+        page = self.client.get(edit_url, headers=self.auth())
+        self.assertEqual(page.status_code, 200)
+        token = re.search(rb'name="csrf_token"[^>]*value="([^"]+)"', page.data).group(1).decode()
+        form = {'delivery_days': '19', 'range_days': '4',
+                'quantity_four_to_five_days': '2', 'quantity_six_or_more_days': '5',
+                'hinged_product_days': '3', 'is_active': 'y'}
+        with patch('api.admin.revalidate_delivery_estimate_cache', return_value=True) as notify:
+            rejected = self.client.post(edit_url, data=form, headers=self.auth())
+            self.assertEqual(rejected.status_code, 200)
+            notify.assert_not_called()
+            saved = self.client.post(edit_url, data={**form, 'csrf_token': token}, headers=self.auth())
+            self.assertIn(saved.status_code, (302, 303))
+            notify.assert_called_once()
+        with self.app.app_context():
+            self.assertEqual(DeliveryEstimateConfig.query.one().delivery_days, 19)
 
     def test_unicode_credentials_compare_without_error(self):
         admin_module.ADMIN_USER = "administrador"

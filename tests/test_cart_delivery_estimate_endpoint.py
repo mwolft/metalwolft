@@ -29,7 +29,8 @@ if HAS_ENDPOINT_DEPS:
     from flask import Flask  # noqa: E402
     from flask_jwt_extended import JWTManager, create_access_token  # noqa: E402
 
-    from api.models import Cart, Categories, DeliveryEstimateConfig, Products, Users, db  # noqa: E402
+    from api.models import Cart, Categories, DeliveryEstimateConfig, DeliveryHolidayCalendar, Products, Users, db  # noqa: E402
+    from api.delivery_estimate_service import madrid_today  # noqa: E402
     from api.routes import api  # noqa: E402
 
 
@@ -80,6 +81,10 @@ class CartDeliveryEstimateEndpointTest(unittest.TestCase):
                 self.fixed_product,
                 self.hinged_product,
                 DeliveryEstimateConfig(delivery_days=15, range_days=7, is_active=True),
+                *[
+                    DeliveryHolidayCalendar(year=year, boe_url='https://www.boe.es/', is_complete=True)
+                    for year in range(2025, 2030)
+                ],
             ])
             db.session.commit()
             self.user_id = user.id
@@ -133,7 +138,7 @@ class CartDeliveryEstimateEndpointTest(unittest.TestCase):
         self.assertEqual(response.headers["Cache-Control"], "private, no-store")
         self.assertEqual(response.headers["Vary"], "Authorization")
         payload = response.get_json()
-        today = date.today()
+        today = madrid_today()
         self.assertEqual(payload["start_date"], (today + timedelta(days=23)).isoformat())
         self.assertEqual(payload["end_date"], (today + timedelta(days=30)).isoformat())
         self.assertEqual(

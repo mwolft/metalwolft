@@ -24,6 +24,7 @@ type FetchDeliveryEstimateOptions = {
 
 const LOCAL_API_URL = "http://127.0.0.1:3001";
 export const DELIVERY_ESTIMATE_REVALIDATE_SECONDS = 3_600;
+export const DELIVERY_ESTIMATE_CACHE_TAG = "delivery-estimate";
 const ISO_CIVIL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MONTHS_ES = [
   "enero",
@@ -246,7 +247,7 @@ export async function fetchDeliveryEstimate(
   try {
     const response = await (options.fetcher ?? fetch)(
       `${apiBaseUrl.replace(/\/$/, "")}/api/delivery-estimate`,
-      { next: { revalidate: DELIVERY_ESTIMATE_REVALIDATE_SECONDS } }
+      { next: { revalidate: DELIVERY_ESTIMATE_REVALIDATE_SECONDS, tags: [DELIVERY_ESTIMATE_CACHE_TAG] } }
     );
 
     if (!response.ok) {

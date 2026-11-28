@@ -88,6 +88,8 @@ class FlaskAdminNavigationTest(unittest.TestCase):
                 ("Facturación", "VeriFactu"),
                 ("Contenido", "Publicaciones"),
                 ("Configuración", "Entrega estimada"),
+                ("Configuración", "Calendarios BOE"),
+                ("Configuración", "Festivos nacionales"),
                 ("Configuración", "Google Ads"),
             ],
         )
@@ -114,7 +116,9 @@ class FlaskAdminNavigationTest(unittest.TestCase):
             ("SupplierInvoiceAdminView", "SupplierInvoice", "supplierinvoice"),
             ("VeriFactuRecordAdminView", "VeriFactuRecord", "verifacturecord"),
             ("SafeModelView", "Posts", "posts"),
-            ("SafeModelView", "DeliveryEstimateConfig", "deliveryestimateconfig"),
+            ("DeliveryEstimateConfigAdminView", "DeliveryEstimateConfig", "deliveryestimateconfig"),
+            ("DeliveryHolidayCalendarAdminView", "DeliveryHolidayCalendar", "deliveryholidaycalendar"),
+            ("DeliveryNationalHolidayAdminView", "DeliveryNationalHoliday", "deliverynationalholiday"),
             ("GoogleAdsMonthlySpendAdminView", "GoogleAdsMonthlySpend", "googleadsmonthlyspend"),
         ]
         actual = registered_views()

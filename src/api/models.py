@@ -32,15 +32,38 @@ def _serialize_screw_configuration(anclaje, screw_option, screw_length_mm, screw
 
 class DeliveryEstimateConfig(db.Model):
     __tablename__ = 'delivery_estimate_config'
+    __table_args__ = (
+        db.CheckConstraint('quantity_four_to_five_days >= 0 AND quantity_six_or_more_days >= 0 AND hinged_product_days >= 0', name='ck_delivery_estimate_supplements_nonnegative'),
+    )
     id = db.Column(db.Integer, primary_key=True)
     delivery_days = db.Column(db.Integer, nullable=False, default=15) 
     range_days = db.Column(db.Integer, nullable=False, default=7)   
     is_active = db.Column(db.Boolean, default=True)
+    quantity_four_to_five_days = db.Column(db.Integer, nullable=False, default=2)
+    quantity_six_or_more_days = db.Column(db.Integer, nullable=False, default=5)
+    hinged_product_days = db.Column(db.Integer, nullable=False, default=3)
 
     def to_dict(self):
-        from api.delivery_estimate_service import build_delivery_estimate
+        from api.delivery_estimate_service import estimate_with_calendar
 
-        return build_delivery_estimate(self)
+        return estimate_with_calendar(db.session, self)[0]
+
+
+class DeliveryHolidayCalendar(db.Model):
+    __tablename__ = 'delivery_holiday_calendar'
+    year = db.Column(db.Integer, primary_key=True)
+    boe_url = db.Column(db.String(255), nullable=False)
+    is_complete = db.Column(db.Boolean, nullable=False, default=False)
+    holidays = db.relationship('DeliveryNationalHoliday', back_populates='calendar', cascade='all, delete-orphan')
+
+
+class DeliveryNationalHoliday(db.Model):
+    __tablename__ = 'delivery_national_holiday'
+    id = db.Column(db.Integer, primary_key=True)
+    year = db.Column(db.Integer, db.ForeignKey('delivery_holiday_calendar.year', ondelete='CASCADE'), nullable=False)
+    day = db.Column(db.Date, nullable=False, unique=True)
+    name = db.Column(db.String(120), nullable=False)
+    calendar = db.relationship('DeliveryHolidayCalendar', back_populates='holidays')
 
 
 class GoogleAdsMonthlySpend(db.Model):
