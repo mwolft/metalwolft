@@ -2,12 +2,22 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+repo_root="$PWD"
 if [[ "$(git branch --show-current)" != develop ]]; then
   echo 'BLOCKED: use develop.' >&2
   exit 1
 fi
 if [[ -z "${CODESPACES:-}" ]]; then
   echo 'BLOCKED: run this only inside Codespaces.' >&2
+  exit 1
+fi
+if ! command -v flock >/dev/null || ! command -v setsid >/dev/null; then
+  echo 'BLOCKED: Codespaces must provide flock and setsid.' >&2
+  exit 1
+fi
+exec 9>"$repo_root/.cache-validation.lock"
+if ! flock -n 9; then
+  echo 'BLOCKED: another cache validator is already running.' >&2
   exit 1
 fi
 python - <<'PY'
@@ -39,7 +49,8 @@ local_env=(env -i PATH="$PATH" HOME="$HOME" USER="${USER:-gitpod}" LANG="${LANG:
   DELIVERY_ESTIMATE_REVALIDATION_SECRET="$secret"
   DELIVERY_ESTIMATE_REVALIDATION_URL='http://127.0.0.1:3002/api/internal/revalidate-delivery-estimate')
 web_env=(env -i PATH="$PATH" HOME="$HOME" USER="${USER:-gitpod}" LANG="${LANG:-C.UTF-8}"
-  NODE_ENV=production API_URL="$local_api" NEXT_PUBLIC_API_URL="$local_api"
+  NODE_ENV=production MW_CACHE_VALIDATION_BUILD=1
+  API_URL="$local_api" NEXT_PUBLIC_API_URL="$local_api"
   REACT_APP_BACKEND_URL="$local_api" DELIVERY_ESTIMATE_REVALIDATION_SECRET="$secret")
 
 flask_pid=''
@@ -60,22 +71,38 @@ for _ in {1..30}; do
   sleep 1
 done
 if ! curl -fsS "$local_api/api/delivery-estimate" >/dev/null; then
-  echo 'BLOCKED: local Flask did not become ready.' >&2
+  echo 'BLOCKED: local Flask did not become ready; see /tmp/metalwolft-revalidation-flask.log.' >&2
   exit 1
 fi
 
 cd apps/web-next
-if [[ ! -d node_modules ]]; then npm ci; fi
-"${web_env[@]}" npm run build
+if [[ -L .next-cache-validation ]]; then
+  echo 'BLOCKED: isolated Next.js build directory is a symlink.' >&2
+  exit 1
+fi
+rm -rf -- .next-cache-validation
+"${web_env[@]}" npm ci --include=dev --no-audit --no-fund
+"${web_env[@]}" npm run typecheck
+if ! "${web_env[@]}" npm run build; then
+  echo 'BLOCKED: Next.js production build failed in its isolated build directory.' >&2
+  exit 1
+fi
+for manifest in BUILD_ID routes-manifest.json server/pages-manifest.json; do
+  if [[ ! -s ".next-cache-validation/$manifest" ]]; then
+    echo "BLOCKED: Next.js build did not produce $manifest." >&2
+    exit 1
+  fi
+done
 setsid "${web_env[@]}" npm run start >/tmp/metalwolft-revalidation-next.log 2>&1 &
 next_pid=$!
 for _ in {1..30}; do
   if curl -fsS 'http://127.0.0.1:3002/plazos-entrega-rejas-a-medida' >/dev/null 2>&1; then break; fi
+  if ! kill -0 "$next_pid" 2>/dev/null; then break; fi
   sleep 1
 done
 cd ../..
 if ! curl -fsS 'http://127.0.0.1:3002/plazos-entrega-rejas-a-medida' >/dev/null; then
-  echo 'BLOCKED: production-mode Next.js did not become ready.' >&2
+  echo 'BLOCKED: production-mode Next.js did not become ready; see /tmp/metalwolft-revalidation-next.log.' >&2
   exit 1
 fi
 

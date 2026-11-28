@@ -60,6 +60,7 @@ function buildContentSecurityPolicy({ allowInlineScripts = true, reportEndpoint 
 }
 
 const nextConfig = {
+  distDir: process.env.MW_CACHE_VALIDATION_BUILD === "1" ? ".next-cache-validation" : ".next",
   reactStrictMode: true,
   webpack(config) {
     config.resolve.alias = { ...config.resolve.alias, "@": appRoot };
