@@ -69,6 +69,7 @@ class FlaskAdminNavigationTest(unittest.TestCase):
                 ("Catálogo", "Categorías"),
                 ("Catálogo", "Subcategorías"),
                 ("Catálogo", "Productos"),
+                ("Catálogo", "Gestión de precios"),
                 ("Catálogo", "Imágenes de producto"),
                 ("Ventas", "Pedidos"),
                 (None, "Analítica comercial"),
@@ -125,6 +126,9 @@ class FlaskAdminNavigationTest(unittest.TestCase):
         analytics = next(item for item in actual if item["view"] == "CommercialAnalyticsView")
         self.assertEqual((analytics["model"], analytics["endpoint"], analytics["category"]),
                          (None, "commercialanalytics", None))
+        prices = next(item for item in actual if item["view"] == "ProductPriceAdminView")
+        self.assertEqual((prices["model"], prices["endpoint"], prices["category"]),
+                         (None, "productprices", "Catálogo"))
         actual = [item for item in actual if item["model"] is not None]
         self.assertEqual(
             [(item["view"], item["model"], item["model"].lower()) for item in actual],
