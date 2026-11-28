@@ -1,0 +1,88 @@
+{% extends 'admin/master.html' %}
+
+{% block body %}
+<section class="mw-prices" id="product-prices" data-csrf="{{ csrf_token }}">
+  <h1>Gestión de precios</h1>
+  <p class="text-muted">Precio habitual en €/m², IVA incluido. Las tarifas rebajadas se gestionan en la ficha completa del producto.</p>
+
+  <form method="get" class="mw-prices__filters">
+    <label>Categoría
+      <select class="form-control" name="category_id">
+        <option value="">Todas</option>
+        {% for category in categories %}<option value="{{ category.id }}"{% if category.id == category_id %} selected{% endif %}>{{ category.nombre }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Subcategoría
+      <select class="form-control" name="subcategory_id">
+        <option value="">Todas</option>
+        {% for subcategory in subcategories %}<option value="{{ subcategory.id }}"{% if subcategory.id == subcategory_id %} selected{% endif %}>{{ subcategory.nombre }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Publicación
+      <select class="form-control" name="published">
+        <option value="">Todos</option>
+        <option value="1"{% if published == '1' %} selected{% endif %}>Publicado</option>
+        <option value="0"{% if published == '0' %} selected{% endif %}>No publicado</option>
+      </select>
+    </label>
+    <button class="btn btn-default" type="submit">Filtrar</button>
+  </form>
+
+  {% if products %}
+  <div class="mw-prices__table-wrap">
+    <table class="table table-striped mw-prices__table">
+      <colgroup><col class="mw-prices__order"><col><col class="mw-prices__price-col"><col class="mw-prices__status-col"></colgroup>
+      <thead><tr><th>Orden</th><th>Producto</th><th>Precio habitual · €/m²</th><th>Publicado</th></tr></thead>
+      <tbody>
+        {% for product in products %}
+        <tr data-product-id="{{ product.id }}" data-original="{{ product.precio }}">
+          <td>{{ product.sort_order if product.sort_order is not none else '—' }}</td>
+          <td class="mw-prices__name">{{ product.nombre }}
+            {% if product.precio_rebajado and product.precio_rebajado > 0 %}
+            <small class="mw-prices__discount">Rebaja activa: {{ '%.2f'|format(product.precio_rebajado) }} €/m²</small>
+            {% endif %}
+          </td>
+          <td><input class="form-control mw-prices__input" type="number" min="0.01" step="0.01" inputmode="decimal"
+                     value="{{ '%.2f'|format(product.precio) }}" aria-label="Precio habitual de {{ product.nombre }} en euros por metro cuadrado"></td>
+          <td>{{ 'Sí' if product.published else 'No' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="mw-prices__actions">
+    <span id="product-prices-count" aria-live="polite">0 tarifas pendientes</span>
+    <button class="btn btn-primary" type="button" id="product-prices-save" disabled>Guardar cambios</button>
+    <button class="btn btn-default" type="button" id="product-prices-cancel" disabled>Cancelar</button>
+  </div>
+  <p id="product-prices-message" role="status" aria-live="polite"></p>
+  {% else %}<p class="text-muted">No hay productos para estos filtros.</p>{% endif %}
+</section>
+<style>
+  .mw-prices { max-width: 1300px; }
+  .mw-prices__filters { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin: 18px 0; }
+  .mw-prices__filters label { flex: 1 1 170px; font-weight: 600; }
+  .mw-prices__filters .btn { margin-bottom: 0; }
+  .mw-prices__table-wrap { width: 100%; }
+  .mw-prices__table { table-layout: fixed; width: 100%; }
+  .mw-prices__table th, .mw-prices__table td { vertical-align: middle !important; overflow-wrap: anywhere; }
+  .mw-prices__order { width: 70px; }
+  .mw-prices__price-col { width: 175px; }
+  .mw-prices__status-col { width: 95px; }
+  .mw-prices__name { font-weight: 600; }
+  .mw-prices__discount { display: block; color: #64748b; font-weight: 400; }
+  .mw-prices__input { width: 100%; max-width: 145px; }
+  .mw-prices__table tr.is-dirty { box-shadow: inset 3px 0 #245f87; }
+  .mw-prices__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  #product-prices-count { color: #475569; margin-right: auto; }
+  #product-prices-message { margin-top: 8px; min-height: 18px; }
+  @media (max-width: 600px) {
+    .mw-prices__table th, .mw-prices__table td { padding: 6px 3px !important; font-size: 12px; }
+    .mw-prices__order { width: 43px; }
+    .mw-prices__price-col { width: 104px; }
+    .mw-prices__status-col { width: 61px; }
+    .mw-prices__input { padding: 5px 3px; font-size: 13px; }
+  }
+</style>
+<script defer src="{{ url_for('static', filename='js/admin_product_prices.js') }}"></script>
+{% endblock %}

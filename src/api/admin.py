@@ -52,10 +52,11 @@ from api.delivery_estimate_service import (
     DeliveryCalendarUnavailable, active_delivery_config,
     confirmed_holidays, estimate_with_calendar, madrid_today,
 )
-from api.delivery_estimate_cache import revalidate_delivery_estimate_cache
+from api.delivery_estimate_cache import revalidate_delivery_estimate_cache, revalidate_product_prices_cache
 from api.product_image_order_service import (
     ProductImageOrderError, image_order_entries, save_product_image_order,
 )
+from api.product_price_service import ProductPriceConflict, ProductPriceError, save_regular_prices
 from api.commercial_analytics_service import (
     annual_comparison, commercial_indicators, configuration_distributions, product_evolution,
     ranked_physical_models,
@@ -1163,6 +1164,75 @@ class UsersAdminView(SafeModelView):
     column_formatters = {
         'email': lambda v, c, m, p: Markup(f'<a href="mailto:{m.email}">{m.email}</a>') if m.email else '',
     }
+
+
+class ProductPriceAdminView(BaseView):
+    def is_accessible(self):
+        return _admin_credentials_valid(request.authorization or {})
+
+    def inaccessible_callback(self, name, **kwargs):
+        return Response('Login required', 401, {'WWW-Authenticate': 'Basic realm="Login Required"'})
+
+    @expose('/', methods=['GET', 'POST'])
+    def index(self):
+        token = session.get('product_price_csrf')
+        if not token:
+            token = secrets.token_urlsafe(32)
+            session['product_price_csrf'] = token
+        if request.method == 'POST':
+            supplied = request.headers.get('X-CSRF-Token')
+            if not supplied or not hmac.compare_digest(token, supplied):
+                return jsonify({'error': 'Formulario caducado. Recarga la página.'}), 400
+            payload = request.get_json(silent=True)
+            if not isinstance(payload, dict):
+                return jsonify({'error': 'La solicitud de precios no es válida.'}), 400
+            try:
+                count = save_regular_prices(db.session, payload.get('changes'))
+            except ProductPriceConflict as exc:
+                db.session.rollback()
+                return jsonify({'error': str(exc)}), 409
+            except ProductPriceError as exc:
+                db.session.rollback()
+                return jsonify({'error': str(exc)}), 400
+            except Exception:
+                db.session.rollback()
+                current_app.logger.exception('product_price_batch_save_failed')
+                return jsonify({'error': 'No se pudieron guardar las tarifas.'}), 500
+            revalidated = revalidate_product_prices_cache(current_app.logger)
+            return jsonify({'saved': count, 'cache_revalidated': revalidated})
+
+        def selected_filter(name):
+            raw = request.args.get(name, '')
+            if not raw:
+                return None
+            try:
+                value = int(raw)
+            except ValueError:
+                return None
+            return value if value > 0 else None
+
+        category_id = selected_filter('category_id')
+        subcategory_id = selected_filter('subcategory_id')
+        published = request.args.get('published', '')
+        products_query = db.select(Products).options(
+            selectinload(Products.categoria), selectinload(Products.subcategoria)
+        )
+        if category_id:
+            products_query = products_query.where(Products.categoria_id == category_id)
+        if subcategory_id:
+            products_query = products_query.where(Products.subcategoria_id == subcategory_id)
+        if published in {'0', '1'}:
+            products_query = products_query.where(Products.published.is_(published == '1'))
+        products = db.session.execute(products_query.order_by(
+            Products.sort_order.asc(), Products.nombre.asc(), Products.id.asc()
+        )).scalars().all()
+        return self.render(
+            'admin/product_prices.html', products=products,
+            categories=db.session.execute(db.select(Categories).order_by(Categories.nombre)).scalars().all(),
+            subcategories=db.session.execute(db.select(Subcategories).order_by(Subcategories.nombre)).scalars().all(),
+            category_id=category_id, subcategory_id=subcategory_id, published=published,
+            csrf_token=token,
+        )
 
 
 class ProductAdminView(SafeModelView):
@@ -6272,6 +6342,7 @@ def setup_admin(app):
     admin.add_view(SafeModelView(Categories, db.session, name="Categorías", category="Catálogo"))
     admin.add_view(SafeModelView(Subcategories, db.session, name="Subcategorías", category="Catálogo"))
     admin.add_view(ProductAdminView(Products, db.session, name="Productos", category="Catálogo"))
+    admin.add_view(ProductPriceAdminView(name="Gestión de precios", endpoint="productprices", category="Catálogo"))
     admin.add_view(SafeModelView(ProductImages, db.session, name="Imágenes de producto", category="Catálogo"))
 
     admin.add_view(OrderAdminView(Orders, db.session, name="Pedidos", category="Ventas"))

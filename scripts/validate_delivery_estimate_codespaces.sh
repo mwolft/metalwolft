@@ -132,13 +132,17 @@ run_local pipenv run python -m pytest -q \
   tests/test_delivery_estimate_endpoint.py \
   tests/test_cart_delivery_estimate_endpoint.py \
   tests/test_admin_dashboard_reliability.py \
+  tests/test_product_price_admin.py \
   tests/test_flask_admin_navigation.py
 run_local node --test tests/test_admin_delivery_estimate.mjs
+run_local node --test tests/test_admin_product_prices.mjs
 run_local node apps/web-next/lib/delivery-estimate.test.mjs
 run_local node apps/web-next/lib/delivery-revalidation-auth.test.mjs
+run_local node apps/web-next/lib/product-price-revalidation.test.mjs
 
 if [[ "${1:-}" == 'serve' ]]; then
   run_local pipenv run python scripts/seed_delivery_commitments_demo.py
+  run_local pipenv run python scripts/seed_product_price_demo.py
   echo 'Open the private port 3001 at /admin/ with the local demo credentials in this script.'
   run_local pipenv run python src/app.py
 fi

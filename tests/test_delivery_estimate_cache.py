@@ -6,7 +6,9 @@ from urllib.error import URLError
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from api.delivery_estimate_cache import revalidate_delivery_estimate_cache  # noqa: E402
+from api.delivery_estimate_cache import (  # noqa: E402
+    revalidate_delivery_estimate_cache, revalidate_product_prices_cache,
+)
 
 
 class _Response:
@@ -78,6 +80,19 @@ class DeliveryEstimateCacheTest(unittest.TestCase):
                      "http://[invalid/api/internal/revalidate-delivery-estimate"}
         self.assertFalse(revalidate_delivery_estimate_cache(self.logger, environ=malformed,
                                                              http_open=forbidden))
+
+    def test_product_price_invalidation_reuses_authenticated_origin(self):
+        calls = []
+
+        def open_request(request, timeout):
+            calls.append(request)
+            return _Response()
+
+        self.assertTrue(revalidate_product_prices_cache(
+            self.logger, environ=self.local_config, http_open=open_request))
+        self.assertEqual(calls[0].full_url,
+                         'http://127.0.0.1:3002/api/internal/revalidate-product-prices')
+        self.assertEqual(calls[0].get_header('X-delivery-revalidation-secret'), self.secret)
 
 
 if __name__ == "__main__":
