@@ -6,7 +6,7 @@ import json
 import os
 import re
 from decimal import Decimal
-from http.cookiejar import CookieJar
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
@@ -40,7 +40,11 @@ with app.app_context():
     db.session.rollback()
 
 auth = base64.b64encode(b"delivery-demo:local-delivery-demo-only").decode("ascii")
-admin = build_opener(HTTPCookieProcessor(CookieJar()))
+# Flask-Talisman marks session cookies Secure. The isolated loopback harness uses
+# HTTP, while real admin traffic reaches Flask through an HTTPS proxy.
+admin = build_opener(HTTPCookieProcessor(CookieJar(
+    policy=DefaultCookiePolicy(secure_protocols=("http", "https"))
+)))
 
 
 def request(url, *, opener=None, data=None, headers=None, method=None):
@@ -140,7 +144,7 @@ def save_delivery(new_base, old_base):
                          "original_range_days": width}).encode()
     status, body = admin_request("/admin/delivery-estimate/save", data=payload,
                                  headers={"Content-Type": "application/x-www-form-urlencoded"})
-    expect(status == 200, "delivery admin save failed")
+    expect(status == 200, f"delivery admin save failed ({status}): {body[:300]}")
     result = json.loads(body)
     expect(result.get("saved") and result.get("cache_revalidated"),
            "delivery was saved but Next.js revalidation failed")
@@ -152,7 +156,7 @@ def save_price(new, old):
     status, body = admin_request("/admin/productprices/", data=payload,
                                  headers={"Content-Type": "application/json",
                                           "X-CSRF-Token": csrf.group(1)})
-    expect(status == 200, "price admin save failed")
+    expect(status == 200, f"price admin save failed ({status}): {body[:300]}")
     result = json.loads(body)
     expect(result.get("saved") == 1 and result.get("cache_revalidated"),
            "price was saved but Next.js revalidation failed")
