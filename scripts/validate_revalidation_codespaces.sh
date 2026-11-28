@@ -55,12 +55,27 @@ web_env=(env -i PATH="$PATH" HOME="$HOME" USER="${USER:-gitpod}" LANG="${LANG:-C
 
 flask_pid=''
 next_pid=''
+config_backup=''
 cleanup() {
   [[ -z "$next_pid" ]] || kill -- "-$next_pid" 2>/dev/null || true
   [[ -z "$flask_pid" ]] || kill -- "-$flask_pid" 2>/dev/null || true
   wait "$next_pid" "$flask_pid" 2>/dev/null || true
+  if [[ -n "$config_backup" ]]; then
+    for name in tsconfig.json next-env.d.ts tsconfig.tsbuildinfo; do
+      target="$repo_root/apps/web-next/$name"
+      if [[ -f "$config_backup/$name" ]]; then
+        cp -p -- "$config_backup/$name" "$target"
+      else
+        rm -f -- "$target"
+      fi
+    done
+    rm -rf -- "$config_backup"
+    config_backup=''
+  fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 "${local_env[@]}" pipenv run python scripts/seed_delivery_commitments_demo.py
 "${local_env[@]}" pipenv run python scripts/seed_product_price_demo.py
@@ -74,6 +89,7 @@ if ! curl -fsS "$local_api/api/delivery-estimate" >/dev/null; then
   echo 'BLOCKED: local Flask did not become ready; see /tmp/metalwolft-revalidation-flask.log.' >&2
   exit 1
 fi
+"${local_env[@]}" pipenv run python scripts/check_cache_validation_catalog.py
 
 cd apps/web-next
 if [[ -L .next-cache-validation ]]; then
@@ -81,7 +97,17 @@ if [[ -L .next-cache-validation ]]; then
   exit 1
 fi
 rm -rf -- .next-cache-validation
+pending_backup="$(mktemp -d)"
+for name in tsconfig.json next-env.d.ts tsconfig.tsbuildinfo; do
+  if [[ -f "$name" ]]; then cp -p -- "$name" "$pending_backup/$name"; fi
+done
+config_backup="$pending_backup"
 "${web_env[@]}" npm ci --include=dev --no-audit --no-fund
+installed_next="$("${web_env[@]}" node -p 'require("./node_modules/next/package.json").version')"
+if [[ "$installed_next" != '15.5.28' ]]; then
+  echo 'BLOCKED: npm did not install the Next.js version pinned by the project.' >&2
+  exit 1
+fi
 "${web_env[@]}" npm run typecheck
 if ! "${web_env[@]}" npm run build; then
   echo 'BLOCKED: Next.js production build failed in its isolated build directory.' >&2

@@ -30,10 +30,10 @@ with app.app_context():
             or not ipaddress.ip_address(str(address)).is_private):
         raise SystemExit("BLOCKED: database identity is not the local devcontainer")
 
-    category = db.session.query(Categories).filter_by(slug="price-demo-only").first()
+    category = db.session.query(Categories).filter_by(slug="rejas-para-ventanas").first()
     if category is None:
-        category = Categories(nombre="Tarifas demo", descripcion="Datos ficticios",
-                              slug="price-demo-only")
+        category = Categories(nombre="Rejas para ventanas", descripcion="Catalogo ficticio de pruebas",
+                              slug="rejas-para-ventanas")
         db.session.add(category)
         db.session.flush()
     subcategory = db.session.query(Subcategories).filter_by(nombre="Fijas demo", categoria_id=category.id).first()
@@ -41,6 +41,40 @@ with app.app_context():
         subcategory = Subcategories(nombre="Fijas demo", categoria=category)
         db.session.add(subcategory)
         db.session.flush()
+    hinged_subcategory = db.session.query(Subcategories).filter_by(
+        nombre="Abatibles demo", categoria_id=category.id
+    ).first()
+    if hinged_subcategory is None:
+        hinged_subcategory = Subcategories(nombre="Abatibles demo", categoria=category)
+        db.session.add(hinged_subcategory)
+        db.session.flush()
+
+    catalog_models = (
+        ("reja-fija-albany", "Reja fija Albany demo", "fixed", 10),
+        ("reja-fija-idaho", "Reja fija Idaho demo", "fixed", 11),
+        ("reja-abatible-essex", "Reja abatible Essex demo", "hinged", 12),
+        ("reja-abatible-albany", "Reja abatible Albany demo", "hinged", 13),
+        ("reja-abatible-cortland", "Reja abatible Cortland demo", "hinged", 14),
+        ("reja-abatible-idaho", "Reja abatible Idaho demo", "hinged", 15),
+        ("reja-abatible-maryland-para-ventanas", "Reja abatible Maryland demo", "hinged", 16),
+        ("reja-fija-cortland", "Reja fija Cortland demo", "fixed", 17),
+        ("reja-fija-maryland", "Reja fija Maryland demo", "fixed", 18),
+        ("reja-fija-essex", "Reja fija Essex demo", "fixed", 19),
+        ("reja-puerta-albany", "Reja puerta Albany demo", "fixed", 20),
+        ("reja-puerta-cortland", "Reja puerta Cortland demo", "fixed", 21),
+        ("reja-puerta-maryland", "Reja puerta Maryland demo", "fixed", 22),
+    )
+    for slug, name, opening_type, sort_order in catalog_models:
+        if db.session.query(Products.id).filter_by(slug=slug).first():
+            continue
+        db.session.add(Products(
+            nombre=name, slug=slug, descripcion="Producto ficticio para validar el build",
+            categoria=category,
+            subcategoria=hinged_subcategory if opening_type == "hinged" else subcategory,
+            sort_order=sort_order, precio=150.00, opening_type=opening_type,
+            published=True, available_for_sale=True,
+        ))
+
     for index, price, discount, published in (
         (1, 95.00, None, True),
         (2, 125.50, 110.00, True),
@@ -48,7 +82,10 @@ with app.app_context():
         (4, 189.00, None, False),
     ):
         slug = f"price-demo-model-{index}"
-        if db.session.query(Products.id).filter_by(slug=slug).first():
+        product = db.session.query(Products).filter_by(slug=slug).first()
+        if product:
+            product.categoria = category
+            product.subcategoria = subcategory
             continue
         db.session.add(Products(
             nombre=f"Reja tarifa demo {index}", slug=slug,
@@ -57,4 +94,4 @@ with app.app_context():
             published=published, available_for_sale=published,
         ))
     db.session.commit()
-print("PASS: synthetic price rows are ready in the local database")
+print("PASS: synthetic public catalog and price rows are ready in the local database")

@@ -71,8 +71,8 @@ for path in ("revalidate-delivery-estimate", "revalidate-product-prices"):
 print("PASS: both revalidation endpoints reject missing and invalid credentials")
 
 delivery_page = WEB + "/plazos-entrega-rejas-a-medida"
-product_page = WEB + "/price-demo-only/price-demo-model-1"
-category_page = WEB + "/price-demo-only"
+product_page = WEB + "/rejas-para-ventanas/price-demo-model-1"
+category_page = WEB + "/rejas-para-ventanas"
 
 
 def dates_from_web():
@@ -83,10 +83,15 @@ def dates_from_web():
     return values[0], values[1]
 
 
-def price_from_web(url):
+def price_from_web(url, *, card=False):
     status, body = request(url)
     expect(status == 200, "demo product page is unavailable")
     body = html.unescape(body)
+    if card:
+        cards = re.findall(r"<article\b[^>]*>.*?</article>", body, re.S)
+        matching = [item for item in cards if "Reja tarifa demo 1" in item]
+        expect(len(matching) == 1, "synthetic product card not found exactly once")
+        body = matching[0]
     match = re.search(r'(\d{1,5}(?:[.,]\d{2})?)\s*€/m²', body)
     expect(match is not None, "price not found in server-rendered HTML")
     return Decimal(match.group(1).replace(",", "."))
@@ -99,7 +104,7 @@ original_dates = dates_from_web()
 expect(original_dates == (direct["start_date"], direct["end_date"]),
        "initial Next.js dates differ from live Flask: check build-time cache or API target")
 original_detail_price = price_from_web(product_page)
-original_list_price = price_from_web(category_page)
+original_list_price = price_from_web(category_page, card=True)
 expect(original_detail_price == original_list_price,
        "initial detail and category prices differ")
 print("PASS: initial production-mode Next.js dates and synthetic prices are coherent")
@@ -160,7 +165,8 @@ try:
            "delivery revalidation unexpectedly changed product price")
     save_price(new_price, Decimal(original_price))
     expect(price_from_web(product_page) == new_price, "detail price cache did not update")
-    expect(price_from_web(category_page) == new_price, "category price cache did not update")
+    expect(price_from_web(category_page, card=True) == new_price,
+           "category price cache did not update")
     expect(dates_from_web() == updated_dates,
            "product price revalidation unexpectedly changed delivery dates")
     print("PASS: delivery and price saves selectively updated production-mode Next.js")
