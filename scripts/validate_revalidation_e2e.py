@@ -92,7 +92,13 @@ def price_from_web(url, *, card=False):
         matching = [item for item in cards if "Reja tarifa demo 1" in item]
         expect(len(matching) == 1, "synthetic product card not found exactly once")
         body = matching[0]
-    match = re.search(r'(\d{1,5}(?:[.,]\d{2})?)\s*€/m²', body)
+    price_class = "mw-product-card__price-rates" if card else "mw-configurator-price-base"
+    price_block = re.search(
+        rf'<div class="{price_class}"[^>]*>(.*?)</div>', body, re.S
+    )
+    expect(price_block is not None, "price block not found in server-rendered HTML")
+    price_text = re.sub(r"<[^>]*>", " ", price_block.group(1))
+    match = re.search(r'(\d{1,5}(?:[.,]\d{2})?)\s*€/m²', price_text)
     expect(match is not None, "price not found in server-rendered HTML")
     return Decimal(match.group(1).replace(",", "."))
 
