@@ -9,6 +9,7 @@ fi
 
 local_db='metalwolft_delivery_phase1_test'
 local_url="postgresql://gitpod:${LOCAL_DB_PASSWORD:-postgres}@db:5432/${local_db}"
+baseline_commit='f53541d42ad81e5a64231242a3c734dd9c0b12f6'
 python -c 'import ipaddress, socket; addresses = {item[4][0] for item in socket.getaddrinfo("db", 5432)}; assert addresses and all(ipaddress.ip_address(ip).is_private for ip in addresses), "db must resolve only to private addresses"'
 
 run_local() {
@@ -22,10 +23,16 @@ run_local() {
     "$@"
 }
 
+psql_local() {
+  run_local psql -h db -p 5432 -U gitpod -d "$local_db" -v ON_ERROR_STOP=1 "$@"
+}
+
 if [[ "$(run_local psql -h db -p 5432 -U gitpod -d postgres -Atqc "SELECT current_database() || ':' || current_user")" != 'postgres:gitpod' ]]; then
   echo 'BLOCKED: local PostgreSQL identity mismatch.' >&2
   exit 1
 fi
+server_addr=$(run_local psql -h db -p 5432 -U gitpod -d postgres -Atqc 'SELECT inet_server_addr()')
+run_local python -c 'import ipaddress, socket, sys; resolved = {row[4][0] for row in socket.getaddrinfo("db", 5432)}; assert sys.argv[1] in resolved and ipaddress.ip_address(sys.argv[1]).is_private, "unexpected PostgreSQL server address"' "$server_addr"
 
 if [[ "$(run_local psql -h db -p 5432 -U gitpod -d postgres -Atqc "SELECT count(*) FROM pg_database WHERE datname = '${local_db}'")" == '0' ]]; then
   run_local createdb -h db -p 5432 -U gitpod "$local_db"
@@ -37,20 +44,69 @@ fi
 echo 'PASS: dedicated local PostgreSQL database and role verified.'
 
 run_local pipenv sync --dev
-revision=$(run_local psql -h db -p 5432 -U gitpod -d "$local_db" -Atqc \
-  "SELECT to_regclass('public.alembic_version') IS NOT NULL")
-if [[ "$revision" == 'f' ]]; then
-  run_local pipenv run flask --app app db -d src/migrations upgrade e0a1b2c3d4e5
+has_version=$(psql_local -Atqc "SELECT to_regclass('public.alembic_version') IS NOT NULL")
+revision=''
+if [[ "$has_version" == 't' ]]; then
+  if [[ "$(psql_local -Atqc 'SELECT count(*) FROM alembic_version')" -gt 1 ]]; then
+    echo 'BLOCKED: local database has multiple Alembic revisions.' >&2
+    exit 1
+  fi
+  revision=$(psql_local -Atqc 'SELECT version_num FROM alembic_version')
 fi
-revision=$(run_local psql -h db -p 5432 -U gitpod -d "$local_db" -Atqc \
-  'SELECT version_num FROM alembic_version')
+
+if [[ "$revision" != 'e0a1b2c3d4e5' && "$revision" != 'f1d2e3a4b5c6' ]]; then
+  # The historical chain assumes a pre-existing schema. A failed attempt may leave
+  # alembic_version or other empty tables behind; reset only this dedicated DB.
+  psql_local -q <<'SQL'
+DO $$
+DECLARE table_name text;
+DECLARE contains_rows boolean;
+BEGIN
+  IF current_database() <> 'metalwolft_delivery_phase1_test' OR current_user <> 'gitpod' THEN
+    RAISE EXCEPTION 'Refusing recovery outside the dedicated local test database';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname NOT IN ('public', 'pg_catalog', 'information_schema')) THEN
+    RAISE EXCEPTION 'Unexpected non-public schema; refusing automatic recovery';
+  END IF;
+  FOR table_name IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+    IF table_name = 'alembic_version' THEN
+      CONTINUE;
+    END IF;
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I LIMIT 1)', table_name) INTO contains_rows;
+    IF contains_rows THEN
+      RAISE EXCEPTION 'Local database has data; refusing automatic recovery';
+    END IF;
+  END LOOP;
+END $$;
+SQL
+  run_local dropdb -h db -p 5432 -U gitpod "$local_db"
+  run_local createdb -h db -p 5432 -U gitpod "$local_db"
+  if [[ "$(psql_local -Atqc "SELECT current_database() || ':' || current_user")" != "${local_db}:gitpod" ]]; then
+    echo 'BLOCKED: recovered database identity mismatch.' >&2
+    exit 1
+  fi
+  baseline_dir=$(mktemp -d)
+  trap 'rm -rf -- "$baseline_dir"' EXIT
+  git cat-file -e "${baseline_commit}:src/migrations/versions/e0a1b2c3d4e5_add_design_deliverables.py"
+  git archive "$baseline_commit" src scripts/design_v2_demo.py | tar -x -C "$baseline_dir"
+  venv_python=$(run_local pipenv --py)
+  (cd "$baseline_dir" && run_local "$venv_python" -c \
+    'from scripts.design_v2_demo import load_app, ensure_schema; app, db = load_app(); ensure_schema(app, db, create=True)')
+  revision=$(psql_local -Atqc 'SELECT version_num FROM alembic_version')
+  if [[ "$revision" != 'e0a1b2c3d4e5' ]]; then
+    echo 'BLOCKED: baseline did not produce the expected previous Alembic revision.' >&2
+    exit 1
+  fi
+  echo 'PASS: isolated pre-hito schema initialized at e0a1b2c3d4e5.'
+fi
+
 if [[ "$revision" == 'e0a1b2c3d4e5' ]]; then
-  run_local psql -h db -p 5432 -U gitpod -d "$local_db" -v ON_ERROR_STOP=1 -qAtc \
+  psql_local -qAtc \
     "INSERT INTO delivery_estimate_config (delivery_days, range_days, is_active) SELECT 18, 4, true WHERE NOT EXISTS (SELECT 1 FROM delivery_estimate_config)"
-  before=$(run_local psql -h db -p 5432 -U gitpod -d "$local_db" -Atqc \
+  before=$(psql_local -Atqc \
     "SELECT string_agg(id || ':' || delivery_days || ':' || range_days, ',' ORDER BY id) FROM delivery_estimate_config")
   run_local pipenv run flask --app app db -d src/migrations upgrade f1d2e3a4b5c6
-  after=$(run_local psql -h db -p 5432 -U gitpod -d "$local_db" -Atqc \
+  after=$(psql_local -Atqc \
     "SELECT string_agg(id || ':' || delivery_days || ':' || range_days, ',' ORDER BY id) FROM delivery_estimate_config")
   if [[ "$before" != "$after" ]]; then
     echo 'BLOCKED: original delivery parameters changed during migration.' >&2
@@ -59,6 +115,11 @@ if [[ "$revision" == 'e0a1b2c3d4e5' ]]; then
   echo 'PASS: base and interval values preserved by migration.'
 elif [[ "$revision" != 'f1d2e3a4b5c6' ]]; then
   echo 'BLOCKED: unexpected Alembic revision in local test database.' >&2
+  exit 1
+fi
+
+if [[ "$(psql_local -Atqc 'SELECT version_num FROM alembic_version')" != 'f1d2e3a4b5c6' ]]; then
+  echo 'BLOCKED: new migration did not reach the expected revision.' >&2
   exit 1
 fi
 
