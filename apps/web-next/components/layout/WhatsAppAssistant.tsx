@@ -16,6 +16,10 @@ const topics = [
   ["Otra consulta", "Hola, tengo una consulta sobre las rejas de MetalWolft."]
 ] as const;
 
+type PanelPhase = "entering" | "open" | "closing" | null;
+const PANEL_CLOSE_MS = 250;
+const INVITATION_EXIT_MS = 220;
+
 function WhatsAppIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>;
 }
@@ -24,7 +28,8 @@ export function WhatsAppAssistant() {
   const pathname = usePathname() || "/";
   const [configuratorInteracted, setConfiguratorInteracted] = useState(false);
   const route = getAssistantRoute(pathname, configuratorInteracted);
-  const [open, setOpen] = useState(false);
+  const [panelPhase, setPanelPhase] = useState<PanelPhase>(null);
+  const open = panelPhase === "entering" || panelPhase === "open";
   const [invitation, setInvitation] = useState<"visible" | "leaving" | null>(null);
   const [attending, setAttending] = useState<boolean | null>(null);
   const [message, setMessage] = useState("");
@@ -33,6 +38,8 @@ export function WhatsAppAssistant() {
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
   const bubbleRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const panelPhaseRef = useRef<PanelPhase>(null);
+  const panelCloseTimerRef = useRef<number | undefined>(undefined);
   const openRef = useRef(false);
   const routeRef = useRef(route);
   const invitationRef = useRef(false);
@@ -41,7 +48,23 @@ export function WhatsAppAssistant() {
   const remainingRef = useRef<number>(assistantSettings.INVITATION_DELAY_MS);
   const reevaluateRef = useRef<() => void>(() => {});
   const hideInvitationRef = useRef<() => void>(() => {});
+  const exitInvitationRef = useRef<() => void>(() => {});
   routeRef.current = route;
+
+  useEffect(() => {
+    if (panelPhase !== "entering") return;
+    const frame = window.requestAnimationFrame(() => {
+      if (panelPhaseRef.current === "entering") {
+        panelPhaseRef.current = "open";
+        setPanelPhase("open");
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [panelPhase]);
+
+  useEffect(() => () => {
+    if (panelCloseTimerRef.current !== undefined) window.clearTimeout(panelCloseTimerRef.current);
+  }, []);
 
   useEffect(() => {
     const update = () => setAttending(isWithinAttentionHours(new Date()));
@@ -82,7 +105,15 @@ export function WhatsAppAssistant() {
       invitationRef.current = false;
       setInvitation(null);
     };
+    const beginExit = () => {
+      if (!invitationRef.current || exit !== undefined) return;
+      if (dismiss !== undefined) window.clearTimeout(dismiss);
+      dismiss = undefined;
+      setInvitation("leaving");
+      exit = window.setTimeout(hide, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : INVITATION_EXIT_MS);
+    };
     hideInvitationRef.current = hide;
+    exitInvitationRef.current = beginExit;
     const schedule = () => {
       if (seenRef.current || invitationRef.current || !eligible() || timeout !== undefined) return;
       started = performance.now();
@@ -94,10 +125,7 @@ export function WhatsAppAssistant() {
         invitationRef.current = true;
         setInvitation("visible");
         pushGtmEvent({ event: "whatsapp_invitation_impression", page_context: routeRef.current.context });
-        dismiss = window.setTimeout(() => {
-          setInvitation("leaving");
-          exit = window.setTimeout(hide, 180);
-        }, assistantSettings.INVITATION_DURATION_MS);
+        dismiss = window.setTimeout(beginExit, assistantSettings.INVITATION_DURATION_MS);
       }, remainingRef.current);
     };
     const onActivity = () => {
@@ -130,6 +158,7 @@ export function WhatsAppAssistant() {
       observer.disconnect();
       reevaluateRef.current = () => {};
       hideInvitationRef.current = () => {};
+      exitInvitationRef.current = () => {};
     };
   }, []);
 
@@ -159,9 +188,7 @@ export function WhatsAppAssistant() {
     panelRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
     const onEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setOpen(false);
-        openRef.current = false;
-        bubbleRef.current?.focus();
+        closePanel();
       }
     };
     window.addEventListener("keydown", onEscape);
@@ -186,17 +213,34 @@ export function WhatsAppAssistant() {
   if (!route.enabled) return null;
 
   function showPanel() {
+    if (panelCloseTimerRef.current !== undefined) {
+      window.clearTimeout(panelCloseTimerRef.current);
+      panelCloseTimerRef.current = undefined;
+    }
     openRef.current = true;
     seenRef.current = true;
     reevaluateRef.current();
-    setOpen(true);
+    if (panelPhaseRef.current !== "open" && panelPhaseRef.current !== "entering") {
+      const phase = panelPhaseRef.current === "closing" ? "open" : "entering";
+      panelPhaseRef.current = phase;
+      setPanelPhase(phase);
+    }
     hideInvitationRef.current();
     try { window.sessionStorage.setItem(assistantSettings.invitationSessionKey, "1"); } catch { /* Optional storage. */ }
   }
 
   function closePanel() {
-    setOpen(false);
+    if (!openRef.current) return;
     openRef.current = false;
+    panelPhaseRef.current = "closing";
+    setPanelPhase("closing");
+    panelCloseTimerRef.current = window.setTimeout(() => {
+      if (panelPhaseRef.current === "closing") {
+        panelPhaseRef.current = null;
+        setPanelPhase(null);
+      }
+      panelCloseTimerRef.current = undefined;
+    }, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : PANEL_CLOSE_MS);
     bubbleRef.current?.focus();
   }
 
@@ -207,12 +251,12 @@ export function WhatsAppAssistant() {
 
   function dismissInvitation() {
     pushGtmEvent({ event: "whatsapp_invitation_dismiss", page_context: route.context });
-    hideInvitationRef.current();
+    exitInvitationRef.current();
   }
 
   return (
     <aside className={`mw-wa-assistant${keyboardVisible ? " is-keyboard-visible" : ""}`} style={viewportHeight ? { "--mw-wa-viewport-height": `${viewportHeight}px` } as CSSProperties : undefined} aria-label="Asistencia por WhatsApp">
-      {open && <div className="mw-wa-panel" ref={panelRef}>
+      {panelPhase && <div className={`mw-wa-panel${panelPhase === "entering" ? " is-entering" : ""}${panelPhase === "closing" ? " is-closing" : ""}`} ref={panelRef} aria-hidden={panelPhase === "closing"} inert={panelPhase === "closing"}>
         <div className="mw-wa-panel__header">
           <Image className="mw-wa-avatar" src="/images/whatsapp-avatar.webp" alt="" width={48} height={48} />
           <div className="mw-wa-panel__identity"><strong>MetalWolft</strong><span>Habla con tu fabricante</span></div>
