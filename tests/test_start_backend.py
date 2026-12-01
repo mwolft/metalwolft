@@ -10,7 +10,9 @@ from scripts.start_backend import (
     collect_admin_credentials,
     ensure_local_schema,
     persist_local_environment,
+    selected_database_url,
     verify_local_target,
+    verify_remote_target,
 )
 
 
@@ -42,6 +44,12 @@ class Cursor:
 
 
 class StartBackendTest(unittest.TestCase):
+    def test_selected_database_url_respects_explicit_file_without_rebuild(self):
+        self.assertEqual(selected_database_url({**LOCAL_ENV, "DATABASE_URL": LOCAL_ENV["LOCAL_DEV_DATABASE_URL"]},
+                                               {"DATABASE_URL": "postgresql://dev@ep-development.neon.tech/neondb"}),
+                         "postgresql://dev@ep-development.neon.tech/neondb")
+        self.assertEqual(selected_database_url(LOCAL_ENV, {}), LOCAL_ENV["LOCAL_DEV_DATABASE_URL"])
+
     def test_existing_credentials_need_no_prompt(self):
         prompt = Mock(side_effect=AssertionError("prompt must not run"))
         self.assertEqual(collect_admin_credentials({"ADMIN_USER": "demo", "ADMIN_PW": "test"}, prompt=prompt), ("demo", "test"))
@@ -104,15 +112,62 @@ class StartBackendTest(unittest.TestCase):
             root = Path(directory)
             (root / ".env.example").write_text("APP_ENV=development\n", encoding="utf-8")
             with patch("scripts.start_backend.ROOT", root):
-                persist_local_environment(LOCAL_ENV["LOCAL_DEV_DATABASE_URL"], "usuario", "clave de prueba")
-                persist_local_environment(LOCAL_ENV["LOCAL_DEV_DATABASE_URL"], "usuario", "clave de prueba")
+                persist_local_environment("usuario", "clave de prueba")
+                persist_local_environment("usuario", "clave de prueba")
             values = dotenv_values(root / ".env")
             self.assertEqual(values["APP_ENV"], "development")
             self.assertEqual(values["ADMIN_USER"], "usuario")
             self.assertEqual(values["ADMIN_PW"], "clave de prueba")
-            self.assertEqual(values["DATABASE_URL"], LOCAL_ENV["LOCAL_DEV_DATABASE_URL"])
-            self.assertEqual(values["LOCAL_DEV_DATABASE_URL"], LOCAL_ENV["LOCAL_DEV_DATABASE_URL"])
+            self.assertNotIn("DATABASE_URL", values)
+            self.assertNotIn("LOCAL_DEV_DATABASE_URL", values)
             self.assertEqual((root / ".env").read_text(encoding="utf-8").count("ADMIN_USER="), 1)
+
+    def test_existing_database_selection_is_not_rewritten(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".env").write_text("DATABASE_URL=postgresql://dev@db:5432/example\n", encoding="utf-8")
+            with patch("scripts.start_backend.ROOT", root):
+                persist_local_environment("usuario", "clave de prueba")
+            self.assertEqual(dotenv_values(root / ".env")["DATABASE_URL"], "postgresql://dev@db:5432/example")
+
+    def test_remote_endpoint_must_be_independently_verified_before_connect(self):
+        url = "postgresql://dev:secret@ep-development-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require"
+        connect = Mock()
+        with self.assertRaisesRegex(BackendSetupError, "Remote database blocked"):
+            verify_remote_target(url, LOCAL_ENV, connect=connect)
+        connect.assert_not_called()
+        with self.assertRaisesRegex(BackendSetupError, "Remote database blocked"):
+            verify_remote_target(url, {**LOCAL_ENV, "CODESPACES_VERIFIED_NEON_ENDPOINT_ID": "ep-other"}, connect=connect)
+        connect.assert_not_called()
+
+    def test_known_production_endpoint_is_rejected_even_if_allowlisted(self):
+        url = "postgresql://dev:secret@ep-empty-feather-ag41wwpr-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require"
+        connect = Mock()
+        with self.assertRaises(BackendSetupError):
+            verify_remote_target(url, {**LOCAL_ENV, "CODESPACES_VERIFIED_NEON_ENDPOINT_ID": "ep-empty-feather-ag41wwpr"}, connect=connect)
+        connect.assert_not_called()
+
+    def test_production_environment_marker_blocks_remote_connection(self):
+        url = "postgresql://dev:secret@ep-development-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require"
+        connect = Mock()
+        environ = {**LOCAL_ENV, "CODESPACES_VERIFIED_NEON_ENDPOINT_ID": "ep-development", "FLASK_ENV": "production"}
+        with self.assertRaises(BackendSetupError):
+            verify_remote_target(url, environ, connect=connect)
+        connect.assert_not_called()
+
+    def test_verified_remote_is_only_inspected_read_only(self):
+        url = "postgresql://dev:secret@ep-development-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require"
+        connection = Mock()
+        connection.cursor.return_value = Cursor([
+            ("neondb", "dev"),
+            [("alembic_version",), ("orders",)],
+            [("head",)],
+        ])
+        environ = {**LOCAL_ENV, "CODESPACES_VERIFIED_NEON_ENDPOINT_ID": "ep-development"}
+        self.assertEqual(verify_remote_target(url, environ, connect=Mock(return_value=connection)), ({"alembic_version", "orders"}, ["head"]))
+        connection.set_session.assert_called_once_with(readonly=True, autocommit=False)
+        connection.rollback.assert_called_once()
+        connection.close.assert_called_once()
 
 
 if __name__ == "__main__":

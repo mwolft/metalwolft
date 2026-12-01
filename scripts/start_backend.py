@@ -1,4 +1,4 @@
-"""Start Flask normally; in the devcontainer, prepare only its isolated local DB."""
+"""Start Flask with an explicitly selected, verified development database."""
 
 import getpass
 import ipaddress
@@ -8,7 +8,7 @@ import shutil
 import socket
 import sys
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -117,44 +117,102 @@ def ensure_local_schema(environ, tables, revisions, head, *, expected_tables=Non
     return "existing"
 
 
-def persist_local_environment(url, username, password):
+def persist_local_environment(username, password):
     from dotenv import set_key
 
     env_file = ROOT / ".env"
     if not env_file.exists():
         shutil.copyfile(ROOT / ".env.example", env_file)
     os.chmod(env_file, 0o600)
-    for key, value in (("DATABASE_URL", url), ("LOCAL_DEV_DATABASE_URL", url),
-                       ("APP_ENV", "development"),
-                       ("ADMIN_USER", username), ("ADMIN_PW", password)):
+    for key, value in (("ADMIN_USER", username), ("ADMIN_PW", password)):
         set_key(str(env_file), key, value, quote_mode="always")
     os.chmod(env_file, 0o600)
 
 
+def selected_database_url(environ, configured):
+    # Compose's inherited DATABASE_URL may be stale in an existing Codespace.
+    return (configured.get("DATABASE_URL") or environ.get("LOCAL_DEV_DATABASE_URL") or "").strip()
+
+
 def prepare_codespaces():
-    tables, revisions = verify_local_target(os.environ)
+    from dotenv import dotenv_values
+
+    configured = dotenv_values(ROOT / ".env")
+    url = selected_database_url(os.environ, configured)
+    if not url:
+        raise BackendSetupError("DATABASE_URL is missing; configure a local development database.")
+    parsed = urlparse(url)
+    if parsed.hostname == "db":
+        local_environ = {**os.environ, "LOCAL_DEV_DATABASE_URL": url}
+        tables, revisions = verify_local_target(local_environ)
+    else:
+        if "CODESPACES_VERIFIED_NEON_ENDPOINT_ID" in configured:
+            raise BackendSetupError("Neon endpoint proof must come from the Codespace environment, not the DATABASE_URL file.")
+        tables, revisions = verify_remote_target(url, os.environ)
     username, password = collect_admin_credentials(os.environ)
-    url = os.environ["LOCAL_DEV_DATABASE_URL"]
     os.environ["DATABASE_URL"] = url
     os.environ["ADMIN_USER"] = username
     os.environ["ADMIN_PW"] = password
-    persist_local_environment(url, username, password)
+    persist_local_environment(username, password)
     head = repository_head()
     from api.models import db
     expected_tables = set(db.metadata.tables)
-    result = ensure_local_schema(os.environ, tables, revisions, head, expected_tables=expected_tables)
-    if result == "initialized":
-        checked_tables, checked_revisions = verify_local_target(os.environ)
-        if checked_revisions != [head] or not expected_tables.issubset(checked_tables):
-            raise BackendSetupError("Local schema initialization could not be verified.")
-    print("Local PostgreSQL, Alembic and admin credentials verified. Starting Flask.")
+    if parsed.hostname == "db":
+        result = ensure_local_schema(local_environ, tables, revisions, head, expected_tables=expected_tables)
+        if result == "initialized":
+            checked_tables, checked_revisions = verify_local_target(local_environ)
+            if checked_revisions != [head] or not expected_tables.issubset(checked_tables):
+                raise BackendSetupError("Local schema initialization could not be verified.")
+    elif revisions != [head] or not expected_tables.issubset(tables):
+        raise BackendSetupError("Remote development schema does not match this checkout; no migration attempted.")
+    print("Development database and admin credentials verified. Starting Flask.")
+
+
+def verify_remote_target(url, environ, *, connect=None):
+    """Fail closed until Neon independently identifies a dedicated dev endpoint."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    endpoint = host.split(".", 1)[0].removesuffix("-pooler")
+    verified = environ.get("CODESPACES_VERIFIED_NEON_ENDPOINT_ID", "").strip().lower()
+    if (environ.get("APP_ENV") != "development" or
+            environ.get("FLASK_ENV", "").lower() == "production" or
+            any(environ.get(key) for key in ("RENDER", "RENDER_SERVICE_ID", "RENDER_EXTERNAL_URL")) or
+            not host.endswith(".neon.tech") or
+            not verified or endpoint != verified or
+            endpoint == "ep-empty-feather-ag41wwpr" or
+            parsed.scheme not in {"postgres", "postgresql"} or
+            not parsed.username or not parsed.path.lstrip("/") or
+            parse_qs(parsed.query).get("sslmode") != ["require"]):
+        raise BackendSetupError("Remote database blocked: verify the independent Neon development endpoint before startup.")
+    if connect is None:
+        import psycopg2
+        connect = psycopg2.connect
+    try:
+        connection = connect(url, connect_timeout=3, options="-c statement_timeout=5000 -c lock_timeout=1000 -c default_transaction_read_only=on")
+    except Exception as exc:
+        raise BackendSetupError("Cannot connect to the verified Neon development endpoint.") from exc
+    try:
+        connection.set_session(readonly=True, autocommit=False)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT current_database(), current_user")
+            database, user = cursor.fetchone()
+            if database != unquote(parsed.path.lstrip("/")) or user != unquote(parsed.username):
+                raise BackendSetupError("Effective Neon database or user differs from the verified target.")
+            cursor.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+            tables = {row[0] for row in cursor.fetchall()}
+            revisions = []
+            if "alembic_version" in tables:
+                cursor.execute("SELECT version_num FROM alembic_version")
+                revisions = [row[0] for row in cursor.fetchall()]
+        connection.rollback()
+        return tables, revisions
+    finally:
+        connection.close()
 
 
 def main():
     os.chdir(ROOT)
-    if os.getenv("CODESPACES") and not os.getenv("LOCAL_DEV_DATABASE_URL"):
-        raise SystemExit("BLOCKED: Codespaces requires an explicit local database target before startup.")
-    if os.getenv("LOCAL_DEV_DATABASE_URL"):
+    if os.getenv("CODESPACES"):
         try:
             prepare_codespaces()
         except Exception as exc:
