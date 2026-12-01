@@ -17,7 +17,7 @@ const topics = [
 ] as const;
 
 type PanelPhase = "entering" | "open" | "closing" | null;
-const PANEL_CLOSE_MS = 250;
+const PANEL_CLOSE_MS = 430;
 const INVITATION_EXIT_MS = 220;
 
 function WhatsAppIcon() {
@@ -52,14 +52,10 @@ export function WhatsAppAssistant() {
   routeRef.current = route;
 
   useEffect(() => {
-    if (panelPhase !== "entering") return;
-    const frame = window.requestAnimationFrame(() => {
-      if (panelPhaseRef.current === "entering") {
-        panelPhaseRef.current = "open";
-        setPanelPhase("open");
-      }
-    });
-    return () => window.cancelAnimationFrame(frame);
+    if (panelPhase === "entering" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      panelPhaseRef.current = "open";
+      setPanelPhase("open");
+    }
   }, [panelPhase]);
 
   useEffect(() => () => {
@@ -221,9 +217,8 @@ export function WhatsAppAssistant() {
     seenRef.current = true;
     reevaluateRef.current();
     if (panelPhaseRef.current !== "open" && panelPhaseRef.current !== "entering") {
-      const phase = panelPhaseRef.current === "closing" ? "open" : "entering";
-      panelPhaseRef.current = phase;
-      setPanelPhase(phase);
+      panelPhaseRef.current = "entering";
+      setPanelPhase("entering");
     }
     hideInvitationRef.current();
     try { window.sessionStorage.setItem(assistantSettings.invitationSessionKey, "1"); } catch { /* Optional storage. */ }
@@ -256,7 +251,8 @@ export function WhatsAppAssistant() {
 
   return (
     <aside className={`mw-wa-assistant${keyboardVisible ? " is-keyboard-visible" : ""}`} style={viewportHeight ? { "--mw-wa-viewport-height": `${viewportHeight}px` } as CSSProperties : undefined} aria-label="Asistencia por WhatsApp">
-      {panelPhase && <div className={`mw-wa-panel${panelPhase === "entering" ? " is-entering" : ""}${panelPhase === "closing" ? " is-closing" : ""}`} ref={panelRef} aria-hidden={panelPhase === "closing"} inert={panelPhase === "closing"}>
+      {panelPhase && <div className={`mw-wa-panel${panelPhase === "entering" ? " is-entering" : ""}${panelPhase === "closing" ? " is-closing" : ""}`} ref={panelRef} aria-hidden={panelPhase === "closing"} inert={panelPhase === "closing"} onAnimationEnd={(event) => { if (event.target === event.currentTarget && panelPhaseRef.current === "entering") { panelPhaseRef.current = "open"; setPanelPhase("open"); } }}>
+        <span className="mw-wa-panel__fold" aria-hidden="true" />
         <div className="mw-wa-panel__header">
           <Image className="mw-wa-avatar" src="/images/whatsapp-avatar.webp" alt="" width={48} height={48} />
           <div className="mw-wa-panel__identity"><strong>MetalWolft</strong><span>Habla con tu fabricante</span></div>
