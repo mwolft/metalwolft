@@ -51,6 +51,23 @@ test("invitation timing, once-per-session guard and consent-aware events stay wi
   assert.match(source, /useEffect\(\(\) => \{[\s\S]*?reevaluateRef\.current = onActivity;[\s\S]*?\}, \[\]\);/);
 });
 
+test("panel and invitation motion keep close mounted, reversible and reduced-motion safe", async () => {
+  const source = await readFile(new URL("../components/layout/WhatsAppAssistant.tsx", import.meta.url), "utf8");
+  const styles = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(source, /const PANEL_CLOSE_MS = 250/);
+  assert.match(source, /const INVITATION_EXIT_MS = 220/);
+  assert.match(source, /window\.clearTimeout\(panelCloseTimerRef\.current\)/);
+  assert.match(source, /panelPhaseRef\.current === "closing" \? "open" : "entering"/);
+  assert.match(source, /panelPhaseRef\.current === "closing"\) \{[\s\S]*?setPanelPhase\(null\)/);
+  assert.match(source, /aria-hidden=\{panelPhase === "closing"\} inert=\{panelPhase === "closing"\}/);
+  assert.match(styles, /\.mw-wa-panel \{[^}]*transition: transform 350ms cubic-bezier\(\.22, 1, \.36, 1\)/);
+  assert.match(styles, /\.mw-wa-panel\.is-closing \{[^}]*pointer-events: none; transition-duration: 250ms/);
+  assert.match(styles, /\.mw-wa-invitation\.is-leaving \{[^}]*pointer-events: none; transition: opacity 220ms/);
+  assert.match(styles, /\.mw-wa-panel \{ transform-origin: center bottom; \}/);
+  assert.match(styles, /@media \(hover: hover\) and \(pointer: fine\)/);
+  assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
+});
+
 test("WhatsApp message replaces the centralized default without duplicate query parameters", () => {
   const url = new URL(buildAssistantWhatsAppUrl("https://wa.me/34634112604?text=Anterior", " ¿Cuánto cuesta? "));
   assert.equal(url.pathname, "/34634112604");
