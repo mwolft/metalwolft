@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 
 ROOT = Path(__file__).resolve().parents[1]
+PRODUCTION_NEON_ENDPOINT_ID = "ep-empty-feather-ag41wwpr"
 for path in (ROOT, ROOT / "src"):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
@@ -145,14 +146,18 @@ def prepare_codespaces():
     if parsed.hostname == "db":
         local_environ = {**os.environ, "LOCAL_DEV_DATABASE_URL": url}
         tables, revisions = verify_local_target(local_environ)
+        production_read_only = False
     else:
         if "CODESPACES_VERIFIED_NEON_ENDPOINT_ID" in configured:
             raise BackendSetupError("Neon endpoint proof must come from the Codespace environment, not the DATABASE_URL file.")
-        tables, revisions = verify_remote_target(url, os.environ)
+        tables, revisions, production_read_only = verify_remote_target(url, os.environ)
     username, password = collect_admin_credentials(os.environ)
     os.environ["DATABASE_URL"] = url
     os.environ["ADMIN_USER"] = username
     os.environ["ADMIN_PW"] = password
+    if production_read_only:
+        # A Codespaces process may inspect production, but cannot update it.
+        os.environ["PGOPTIONS"] = "-c default_transaction_read_only=on -c statement_timeout=5000 -c lock_timeout=1000"
     persist_local_environment(username, password)
     head = repository_head()
     from api.models import db
@@ -169,21 +174,20 @@ def prepare_codespaces():
 
 
 def verify_remote_target(url, environ, *, connect=None):
-    """Fail closed until Neon independently identifies a dedicated dev endpoint."""
+    """Accept only the known production endpoint or an independently verified dev endpoint."""
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
     endpoint = host.split(".", 1)[0].removesuffix("-pooler")
     verified = environ.get("CODESPACES_VERIFIED_NEON_ENDPOINT_ID", "").strip().lower()
+    is_production = endpoint == PRODUCTION_NEON_ENDPOINT_ID
     if (environ.get("APP_ENV") != "development" or
-            environ.get("FLASK_ENV", "").lower() == "production" or
             any(environ.get(key) for key in ("RENDER", "RENDER_SERVICE_ID", "RENDER_EXTERNAL_URL")) or
             not host.endswith(".neon.tech") or
-            not verified or endpoint != verified or
-            endpoint == "ep-empty-feather-ag41wwpr" or
+            (not is_production and (not verified or endpoint != verified or environ.get("FLASK_ENV", "").lower() == "production")) or
             parsed.scheme not in {"postgres", "postgresql"} or
             not parsed.username or not parsed.path.lstrip("/") or
             parse_qs(parsed.query).get("sslmode") != ["require"]):
-        raise BackendSetupError("Remote database blocked: verify the independent Neon development endpoint before startup.")
+        raise BackendSetupError("Remote database blocked: its Neon endpoint identity is not verified for Codespaces.")
     if connect is None:
         import psycopg2
         connect = psycopg2.connect
@@ -205,7 +209,7 @@ def verify_remote_target(url, environ, *, connect=None):
                 cursor.execute("SELECT version_num FROM alembic_version")
                 revisions = [row[0] for row in cursor.fetchall()]
         connection.rollback()
-        return tables, revisions
+        return tables, revisions, is_production
     finally:
         connection.close()
 

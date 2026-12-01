@@ -140,11 +140,24 @@ class StartBackendTest(unittest.TestCase):
             verify_remote_target(url, {**LOCAL_ENV, "CODESPACES_VERIFIED_NEON_ENDPOINT_ID": "ep-other"}, connect=connect)
         connect.assert_not_called()
 
-    def test_known_production_endpoint_is_rejected_even_if_allowlisted(self):
+    def test_known_production_endpoint_is_accepted_read_only(self):
         url = "postgresql://dev:secret@ep-empty-feather-ag41wwpr-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require"
+        connection = Mock()
+        connection.cursor.return_value = Cursor([
+            ("neondb", "dev"),
+            [("alembic_version",), ("orders",)],
+            [("head",)],
+        ])
+        result = verify_remote_target(url, LOCAL_ENV, connect=Mock(return_value=connection))
+        self.assertEqual(result, ({"alembic_version", "orders"}, ["head"], True))
+        connection.set_session.assert_called_once_with(readonly=True, autocommit=False)
+        connection.rollback.assert_called_once()
+
+    def test_other_neon_endpoint_without_verification_is_rejected(self):
+        url = "postgresql://dev:secret@ep-unknown-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require"
         connect = Mock()
         with self.assertRaises(BackendSetupError):
-            verify_remote_target(url, {**LOCAL_ENV, "CODESPACES_VERIFIED_NEON_ENDPOINT_ID": "ep-empty-feather-ag41wwpr"}, connect=connect)
+            verify_remote_target(url, LOCAL_ENV, connect=connect)
         connect.assert_not_called()
 
     def test_production_environment_marker_blocks_remote_connection(self):
@@ -164,7 +177,7 @@ class StartBackendTest(unittest.TestCase):
             [("head",)],
         ])
         environ = {**LOCAL_ENV, "CODESPACES_VERIFIED_NEON_ENDPOINT_ID": "ep-development"}
-        self.assertEqual(verify_remote_target(url, environ, connect=Mock(return_value=connection)), ({"alembic_version", "orders"}, ["head"]))
+        self.assertEqual(verify_remote_target(url, environ, connect=Mock(return_value=connection)), ({"alembic_version", "orders"}, ["head"], False))
         connection.set_session.assert_called_once_with(readonly=True, autocommit=False)
         connection.rollback.assert_called_once()
         connection.close.assert_called_once()
