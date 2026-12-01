@@ -1,0 +1,119 @@
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
+
+from dotenv import dotenv_values
+
+from scripts.start_backend import (
+    BackendSetupError,
+    collect_admin_credentials,
+    ensure_local_schema,
+    persist_local_environment,
+    verify_local_target,
+)
+
+
+LOCAL_ENV = {
+    "CODESPACES": "true",
+    "APP_ENV": "development",
+    "LOCAL_DEV_DATABASE_URL": "postgresql://gitpod:postgres@db:5432/example",
+}
+
+
+class Cursor:
+    def __init__(self, rows):
+        self.rows = iter(rows)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def execute(self, _sql):
+        pass
+
+    def fetchone(self):
+        return next(self.rows)
+
+    def fetchall(self):
+        return next(self.rows)
+
+
+class StartBackendTest(unittest.TestCase):
+    def test_existing_credentials_need_no_prompt(self):
+        prompt = Mock(side_effect=AssertionError("prompt must not run"))
+        self.assertEqual(collect_admin_credentials({"ADMIN_USER": "demo", "ADMIN_PW": "test"}, prompt=prompt), ("demo", "test"))
+
+    def test_missing_credentials_prompt_once(self):
+        prompt = Mock(side_effect=["demo", "test"])
+        with unittest.mock.patch("scripts.start_backend.sys.stdin.isatty", return_value=True):
+            self.assertEqual(collect_admin_credentials({}, prompt=prompt), ("demo", "test"))
+        self.assertEqual(prompt.call_count, 2)
+
+    def test_only_empty_database_is_initialized(self):
+        bootstrap = Mock()
+        self.assertEqual(ensure_local_schema(LOCAL_ENV, set(), [], "head", bootstrap=bootstrap), "initialized")
+        bootstrap.assert_called_once()
+        self.assertEqual(ensure_local_schema(LOCAL_ENV, {"orders", "alembic_version"}, ["head"], "head", bootstrap=bootstrap), "existing")
+        with self.assertRaises(BackendSetupError):
+            ensure_local_schema(LOCAL_ENV, {"alembic_version"}, [], "head", bootstrap=bootstrap)
+        with self.assertRaises(BackendSetupError):
+            ensure_local_schema(LOCAL_ENV, {"alembic_version"}, ["head"], "head", bootstrap=bootstrap)
+        with self.assertRaises(BackendSetupError):
+            ensure_local_schema(LOCAL_ENV, {"orders", "alembic_version"}, ["old"], "head", bootstrap=bootstrap)
+        with self.assertRaises(BackendSetupError):
+            ensure_local_schema(LOCAL_ENV, {"orders", "alembic_version"}, ["head"], "head", expected_tables={"orders", "products"}, bootstrap=bootstrap)
+        bootstrap.assert_called_once()
+
+    def test_rejects_non_local_target_before_connecting(self):
+        connect = Mock()
+        with self.assertRaises(BackendSetupError):
+            verify_local_target({**LOCAL_ENV, "LOCAL_DEV_DATABASE_URL": "postgresql://user:pass@external.example/example"}, connect=connect)
+        connect.assert_not_called()
+
+    def test_effective_connection_identity_and_schema(self):
+        connection = Mock()
+        connection.cursor.return_value = Cursor([
+            ("example", "gitpod", "172.20.0.2"),
+            [("alembic_version",), ("orders",)],
+            [("head",)],
+        ])
+        resolve = Mock(return_value=[(None, None, None, None, ("172.20.0.2", 5432))])
+        self.assertEqual(verify_local_target(LOCAL_ENV, connect=Mock(return_value=connection), resolve=resolve), ({"alembic_version", "orders"}, ["head"]))
+        connection.set_session.assert_called_once_with(readonly=True, autocommit=False)
+        connection.close.assert_called_once()
+
+    def test_mismatched_connection_is_rejected(self):
+        connection = Mock()
+        connection.cursor.return_value = Cursor([("production", "gitpod", "172.20.0.2")])
+        resolve = Mock(return_value=[(None, None, None, None, ("172.20.0.2", 5432))])
+        with self.assertRaises(BackendSetupError):
+            verify_local_target(LOCAL_ENV, connect=Mock(return_value=connection), resolve=resolve)
+        connection.close.assert_called_once()
+
+    def test_local_database_authentication_failure_has_safe_diagnostic(self):
+        resolve = Mock(return_value=[(None, None, None, None, ("172.20.0.2", 5432))])
+        connect = Mock(side_effect=RuntimeError("password authentication failed for user"))
+        with self.assertRaisesRegex(BackendSetupError, "Local PostgreSQL authentication failed"):
+            verify_local_target(LOCAL_ENV, connect=connect, resolve=resolve)
+
+    def test_local_credentials_and_database_persist_without_duplicates(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".env.example").write_text("APP_ENV=development\n", encoding="utf-8")
+            with patch("scripts.start_backend.ROOT", root):
+                persist_local_environment(LOCAL_ENV["LOCAL_DEV_DATABASE_URL"], "usuario", "clave de prueba")
+                persist_local_environment(LOCAL_ENV["LOCAL_DEV_DATABASE_URL"], "usuario", "clave de prueba")
+            values = dotenv_values(root / ".env")
+            self.assertEqual(values["APP_ENV"], "development")
+            self.assertEqual(values["ADMIN_USER"], "usuario")
+            self.assertEqual(values["ADMIN_PW"], "clave de prueba")
+            self.assertEqual(values["DATABASE_URL"], LOCAL_ENV["LOCAL_DEV_DATABASE_URL"])
+            self.assertEqual(values["LOCAL_DEV_DATABASE_URL"], LOCAL_ENV["LOCAL_DEV_DATABASE_URL"])
+            self.assertEqual((root / ".env").read_text(encoding="utf-8").count("ADMIN_USER="), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
