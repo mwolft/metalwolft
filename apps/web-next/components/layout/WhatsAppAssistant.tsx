@@ -1,20 +1,22 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import Image from "next/image";
+import type { CSSProperties } from "react";
 import { useEffect, useRef, useState } from "react";
 import { assistantSettings, buildAssistantWhatsAppUrl, getAssistantRoute, isWithinAttentionHours } from "@/lib/whatsapp-assistant";
 import { contactLinks } from "@/lib/contact";
 
 const topics = [
-  ["Ayuda con las medidas", "Hola, necesito ayuda para tomar las medidas de mi reja."],
+  ["Tomar medidas", "Hola, necesito ayuda para tomar las medidas de mi reja."],
   ["Elegir mi reja", "Hola, necesito ayuda para elegir el modelo de reja adecuado."],
-  ["Dudas sobre instalación", "Hola, tengo una duda sobre la instalación de una reja."],
-  ["Consultar mi pedido", "Hola, quisiera consultar el estado de mi pedido."],
+  ["Instalación", "Hola, tengo una duda sobre la instalación de una reja."],
+  ["Mi pedido", "Hola, quisiera consultar el estado de mi pedido."],
   ["Otra consulta", "Hola, tengo una consulta sobre las rejas de MetalWolft."]
 ] as const;
 
 function WhatsAppIcon() {
-  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M20.2 11.6a8.2 8.2 0 0 1-12 7.3L4 20l1.2-4a8.2 8.2 0 1 1 15-4.4Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/><path d="M8.8 8.7c.2-.5.4-.5.7-.5h.5c.2 0 .4.1.5.4l.8 1.8c.1.2 0 .4-.1.6l-.6.7a6.3 6.3 0 0 0 2.5 2.4l.7-.7c.2-.2.4-.2.6-.1l1.8.8c.3.1.4.3.4.5v.5c0 .4-.1.6-.5.8-.5.2-1.6.4-3.7-.7-2.1-1.1-3.6-3-4-4.1-.4-1.1-.1-1.7.4-2Z" fill="currentColor"/></svg>;
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>;
 }
 
 export function WhatsAppAssistant() {
@@ -26,6 +28,7 @@ export function WhatsAppAssistant() {
   const [message, setMessage] = useState("");
   const [activeTopic, setActiveTopic] = useState<string | null>(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
   const bubbleRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const openRef = useRef(false);
@@ -99,7 +102,11 @@ export function WhatsAppAssistant() {
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
-    const update = () => setKeyboardVisible(viewport.height < window.innerHeight * 0.72);
+    const update = () => {
+      setKeyboardVisible(viewport.height < window.innerHeight * 0.72);
+      setViewportHeight(viewport.height);
+    };
+    update();
     viewport.addEventListener("resize", update);
     return () => viewport.removeEventListener("resize", update);
   }, []);
@@ -120,21 +127,20 @@ export function WhatsAppAssistant() {
   }
 
   return (
-    <aside className={`mw-wa-assistant${keyboardVisible ? " is-keyboard-visible" : ""}`} aria-label="Asistencia por WhatsApp">
+    <aside className={`mw-wa-assistant${keyboardVisible ? " is-keyboard-visible" : ""}`} style={viewportHeight ? { "--mw-wa-viewport-height": `${viewportHeight}px` } as CSSProperties : undefined} aria-label="Asistencia por WhatsApp">
       {open && <div className="mw-wa-panel" ref={panelRef}>
         <div className="mw-wa-panel__header">
-          <div><strong>MetalWolft</strong><span>Atención directa de tu fabricante</span></div>
+          <Image className="mw-wa-avatar" src="/images/whatsapp-avatar.webp" alt="" width={48} height={48} />
+          <div className="mw-wa-panel__identity"><strong>MetalWolft</strong><span>Habla con tu fabricante</span></div>
           <button type="button" className="mw-wa-close" aria-label="Cerrar asistencia" onClick={closePanel}>×</button>
         </div>
         <div className="mw-wa-panel__body">
-          <p className="mw-wa-intro">¡Hola! 👋 Habla directamente con tu fabricante de rejas. ¿En qué podemos ayudarte?</p>
-          <p className="mw-wa-response">Te responderemos lo antes posible.</p>
-          {attending !== null && <p className={`mw-wa-hours${attending ? " is-open" : ""}`}><span aria-hidden="true" />{attending ? "Horario de atención" : "Fuera de horario"}</p>}
-          {attending === false && <p className="mw-wa-response">Déjanos tu consulta y te responderemos en nuestro próximo horario de atención. Lunes a viernes, 08:00–19:00 (hora peninsular).</p>}
+          <p className="mw-wa-intro"><strong>¡Hola! 👋</strong><span>¿Necesitas ayuda con tus rejas? Cuéntanos.</span></p>
+          {attending !== null && <p className={`mw-wa-hours${attending ? " is-open" : ""}`}><span aria-hidden="true" />{attending ? "Estamos en horario de atención" : "Te responderemos en nuestro próximo horario de atención"}</p>}
           <fieldset className="mw-wa-topics"><legend>¿Sobre qué necesitas ayuda?</legend><div>{topics.map(([label, draft]) => <button key={label} type="button" aria-pressed={activeTopic === label} onClick={() => { setActiveTopic(label); setMessage(draft); }}>{label}</button>)}</div></fieldset>
           <label className="mw-wa-message" htmlFor="mw-wa-message">Tu consulta<textarea id="mw-wa-message" value={message} onChange={(event) => setMessage(event.target.value)} rows={3} placeholder="Escribe tu consulta aquí" /></label>
-          <a className="mw-wa-submit" href={buildAssistantWhatsAppUrl(contactLinks.whatsapp, message || "Hola, tengo una consulta para MetalWolft.")} target="_blank" rel="noopener noreferrer"><WhatsAppIcon />{attending ? "Continuar en WhatsApp" : "Dejar una consulta"}</a>
         </div>
+        <div className="mw-wa-panel__footer"><a className="mw-wa-submit" href={buildAssistantWhatsAppUrl(contactLinks.whatsapp, message || "Hola, tengo una consulta para MetalWolft.")} target="_blank" rel="noopener noreferrer"><WhatsAppIcon />Continuar en WhatsApp</a><p>Lunes a viernes · 08:00–19:00</p></div>
       </div>}
       {!open && invitation && route.invitation && <div className="mw-wa-invitation" role="status"><span>{route.invitation}</span><button type="button" aria-label="Cerrar invitación" onClick={() => setInvitation(false)}>×</button><button type="button" onClick={showPanel}>Consultar</button></div>}
       <button ref={bubbleRef} type="button" className="mw-wa-bubble" aria-label={open ? "Cerrar asistencia por WhatsApp" : "Abrir asistencia por WhatsApp"} aria-expanded={open} onClick={() => open ? closePanel() : showPanel()}><WhatsAppIcon /></button>
