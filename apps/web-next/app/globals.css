@@ -127,6 +127,89 @@ textarea:focus-visible {
   }
 }
 
+.mw-wa-assistant {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(4.65rem, calc(env(safe-area-inset-bottom) + 4.65rem));
+  z-index: 45;
+  font-family: inherit;
+}
+
+.mw-wa-bubble {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  margin-left: auto;
+  border: 0;
+  border-radius: 50%;
+  background: #176f43;
+  color: #fff;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, .2);
+  cursor: pointer;
+}
+
+.mw-wa-bubble svg, .mw-wa-submit svg { width: 1.5rem; height: 1.5rem; }
+.mw-wa-bubble:hover, .mw-wa-submit:hover { background: #115c37; }
+.mw-wa-assistant button:focus-visible, .mw-wa-assistant a:focus-visible,
+.mw-wa-assistant textarea:focus-visible { outline: 3px solid #cf1c35; outline-offset: 3px; }
+
+.mw-wa-panel, .mw-wa-invitation {
+  width: min(22rem, calc(100vw - 2rem));
+  margin-bottom: .7rem;
+  overflow: hidden;
+  border: 1px solid #dfe3e6;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 12px 35px rgba(15, 23, 42, .2);
+}
+
+.mw-wa-panel { max-height: min(38rem, calc(100dvh - 8.5rem)); overflow-y: auto; }
+.mw-wa-panel__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: .9rem 1rem;
+  background: #202b30;
+  color: #fff;
+}
+.mw-wa-panel__header strong, .mw-wa-panel__header span { display: block; }
+.mw-wa-panel__header span { font-size: .77rem; color: #e4e9e9; }
+.mw-wa-close, .mw-wa-invitation button { cursor: pointer; }
+.mw-wa-close { min-width: 2rem; min-height: 2rem; border: 0; background: transparent; color: #fff; font-size: 1.4rem; }
+.mw-wa-panel__body { display: grid; gap: .75rem; padding: 1rem; font-size: .9rem; color: #27343a; }
+.mw-wa-panel__body p { margin: 0; }
+.mw-wa-intro { font-weight: 650; line-height: 1.45; }
+.mw-wa-response { font-size: .82rem; line-height: 1.45; color: #556269; }
+.mw-wa-hours { display: flex; align-items: center; gap: .4rem; font-size: .8rem; font-weight: 650; }
+.mw-wa-hours span { width: .55rem; height: .55rem; border-radius: 50%; background: #ad8232; }
+.mw-wa-hours.is-open span { background: #208351; }
+.mw-wa-topics { margin: 0; padding: 0; border: 0; }
+.mw-wa-topics legend { margin-bottom: .5rem; font-weight: 650; }
+.mw-wa-topics div { display: flex; flex-wrap: wrap; gap: .4rem; }
+.mw-wa-topics button { min-height: 2.4rem; padding: .4rem .65rem; border: 1px solid #d6dddf; border-radius: .55rem; background: #f7f9f8; color: #27343a; cursor: pointer; font: inherit; font-size: .78rem; }
+.mw-wa-topics button[aria-pressed="true"] { border-color: #176f43; background: #eaf5ee; }
+.mw-wa-message { display: grid; gap: .35rem; font-weight: 650; }
+.mw-wa-message textarea { box-sizing: border-box; width: 100%; padding: .65rem; border: 1px solid #bbc6c8; border-radius: .55rem; resize: vertical; font: inherit; font-weight: 400; }
+.mw-wa-submit { display: flex; justify-content: center; align-items: center; gap: .5rem; min-height: 2.8rem; border-radius: .55rem; background: #176f43; color: #fff; font-weight: 700; text-decoration: none; }
+.mw-wa-invitation { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .7rem; font-size: .82rem; }
+.mw-wa-invitation span { flex: 1 1 10rem; }
+.mw-wa-invitation button { min-height: 2.25rem; border: 0; border-radius: .4rem; background: #edf4ef; color: #16482e; }
+.mw-wa-invitation button[aria-label] { order: 2; min-width: 2.25rem; background: transparent; font-size: 1.2rem; }
+
+@media (max-width: 640px) {
+  .mw-wa-assistant { right: max(.75rem, env(safe-area-inset-right)); bottom: max(4.5rem, calc(env(safe-area-inset-bottom) + 4.5rem)); }
+  .mw-wa-assistant.is-keyboard-visible { bottom: .5rem; }
+  .mw-wa-panel { max-height: min(33rem, calc(100dvh - 7rem)); }
+  .mw-wa-assistant.is-keyboard-visible .mw-wa-panel { max-height: 45dvh; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mw-wa-panel, .mw-wa-invitation { animation: mw-wa-enter .18s ease-out; }
+  @keyframes mw-wa-enter { from { opacity: 0; transform: translateY(.5rem); } to { opacity: 1; transform: translateY(0); } }
+}
+
 .mw-visually-hidden {
   position: absolute;
   width: 1px;
