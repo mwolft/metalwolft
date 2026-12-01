@@ -5,6 +5,7 @@ import Image from "next/image";
 import type { CSSProperties } from "react";
 import { useEffect, useRef, useState } from "react";
 import { assistantSettings, buildAssistantWhatsAppUrl, getAssistantRoute, isWithinAttentionHours } from "@/lib/whatsapp-assistant";
+import { pushGtmEvent } from "@/lib/analytics";
 import { contactLinks } from "@/lib/contact";
 
 const topics = [
@@ -21,9 +22,10 @@ function WhatsAppIcon() {
 
 export function WhatsAppAssistant() {
   const pathname = usePathname() || "/";
-  const route = getAssistantRoute(pathname);
+  const [configuratorInteracted, setConfiguratorInteracted] = useState(false);
+  const route = getAssistantRoute(pathname, configuratorInteracted);
   const [open, setOpen] = useState(false);
-  const [invitation, setInvitation] = useState(false);
+  const [invitation, setInvitation] = useState<"visible" | "leaving" | null>(null);
   const [attending, setAttending] = useState<boolean | null>(null);
   const [message, setMessage] = useState("");
   const [activeTopic, setActiveTopic] = useState<string | null>(null);
@@ -32,6 +34,14 @@ export function WhatsAppAssistant() {
   const bubbleRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const openRef = useRef(false);
+  const routeRef = useRef(route);
+  const invitationRef = useRef(false);
+  const seenRef = useRef(false);
+  const keyboardVisibleRef = useRef(false);
+  const remainingRef = useRef<number>(assistantSettings.INVITATION_DELAY_MS);
+  const reevaluateRef = useRef<() => void>(() => {});
+  const hideInvitationRef = useRef<() => void>(() => {});
+  routeRef.current = route;
 
   useEffect(() => {
     const update = () => setAttending(isWithinAttentionHours(new Date()));
@@ -43,47 +53,106 @@ export function WhatsAppAssistant() {
   useEffect(() => {
     let timeout: number | undefined;
     let dismiss: number | undefined;
-    let remaining = assistantSettings.invitationDelayMs;
+    let exit: number | undefined;
     let started = 0;
-    const hasBeenShown = () => {
-      try { return window.sessionStorage.getItem(assistantSettings.invitationSessionKey) === "1"; }
-      catch { return true; }
-    };
+    let disposed = false;
+    try { seenRef.current = window.sessionStorage.getItem(assistantSettings.invitationSessionKey) === "1"; }
+    catch { seenRef.current = true; }
     const markShown = () => {
+      seenRef.current = true;
       try { window.sessionStorage.setItem(assistantSettings.invitationSessionKey, "1"); }
-      catch { /* Storage may be disabled; avoid a repeated prompt in this mount. */ }
+      catch { /* The in-memory flag still prevents repeat invitations. */ }
     };
-    const eligible = () => document.visibilityState === "visible" &&
-      !document.querySelector("input:focus, textarea:focus, select:focus, [contenteditable='true']:focus") &&
-      !document.querySelector(".mw-product-configurator:focus-within");
+    const eligible = () => routeRef.current.enabled && !openRef.current &&
+      document.visibilityState === "visible" && !keyboardVisibleRef.current &&
+      !document.activeElement?.matches("input, textarea, select, [contenteditable='true']") &&
+      !document.querySelector(".mw-cookie-consent, [role='dialog'], [aria-modal='true'], [role='listbox'], .mw-product-configurator:focus-within");
     const pause = () => {
-      if (timeout) { window.clearTimeout(timeout); timeout = undefined; remaining -= Date.now() - started; }
+      if (timeout !== undefined) {
+        window.clearTimeout(timeout);
+        timeout = undefined;
+        remainingRef.current = Math.max(0, remainingRef.current - (performance.now() - started));
+      }
     };
+    const hide = () => {
+      if (dismiss !== undefined) window.clearTimeout(dismiss);
+      if (exit !== undefined) window.clearTimeout(exit);
+      dismiss = undefined;
+      exit = undefined;
+      invitationRef.current = false;
+      setInvitation(null);
+    };
+    hideInvitationRef.current = hide;
     const schedule = () => {
-      if (!route.invitation || openRef.current || hasBeenShown() || !eligible() || timeout || dismiss) return;
-      started = Date.now();
+      if (seenRef.current || invitationRef.current || !eligible() || timeout !== undefined) return;
+      started = performance.now();
       timeout = window.setTimeout(() => {
         timeout = undefined;
-        if (!eligible() || openRef.current) return;
+        remainingRef.current = 0;
+        if (!eligible() || seenRef.current) return;
         markShown();
-        setInvitation(true);
-        dismiss = window.setTimeout(() => { setInvitation(false); dismiss = undefined; }, assistantSettings.invitationDurationMs);
-      }, Math.max(0, remaining));
+        invitationRef.current = true;
+        setInvitation("visible");
+        pushGtmEvent({ event: "whatsapp_invitation_impression", page_context: routeRef.current.context });
+        dismiss = window.setTimeout(() => {
+          setInvitation("leaving");
+          exit = window.setTimeout(hide, 180);
+        }, assistantSettings.INVITATION_DURATION_MS);
+      }, remainingRef.current);
     };
-    const onActivity = () => { if (eligible()) schedule(); else pause(); };
+    const onActivity = () => {
+      if (disposed) return;
+      if (!eligible()) {
+        pause();
+        if (invitationRef.current) hide();
+      } else schedule();
+    };
+    reevaluateRef.current = onActivity;
     schedule();
     document.addEventListener("visibilitychange", onActivity);
     document.addEventListener("focusin", onActivity);
-    document.addEventListener("focusout", onActivity);
+    const onFocusOut = () => queueMicrotask(onActivity);
+    document.addEventListener("focusout", onFocusOut);
+    document.addEventListener("pointerup", onActivity);
+    document.addEventListener("keyup", onActivity);
+    const observer = new MutationObserver(onActivity);
+    observer.observe(document.body, { childList: true, subtree: true });
     return () => {
+      disposed = true;
       pause();
-      if (dismiss) window.clearTimeout(dismiss);
+      if (dismiss !== undefined) window.clearTimeout(dismiss);
+      if (exit !== undefined) window.clearTimeout(exit);
       document.removeEventListener("visibilitychange", onActivity);
       document.removeEventListener("focusin", onActivity);
-      document.removeEventListener("focusout", onActivity);
-      setInvitation(false);
+      document.removeEventListener("focusout", onFocusOut);
+      document.removeEventListener("pointerup", onActivity);
+      document.removeEventListener("keyup", onActivity);
+      observer.disconnect();
+      reevaluateRef.current = () => {};
+      hideInvitationRef.current = () => {};
     };
-  }, [pathname, route.invitation]);
+  }, []);
+
+  useEffect(() => {
+    setConfiguratorInteracted(false);
+    reevaluateRef.current();
+  }, [pathname]);
+
+  useEffect(() => { reevaluateRef.current(); }, [configuratorInteracted]);
+
+  useEffect(() => {
+    const onInteraction = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(".mw-product-configurator")) {
+        setConfiguratorInteracted(true);
+      }
+    };
+    document.addEventListener("pointerdown", onInteraction);
+    document.addEventListener("focusin", onInteraction);
+    return () => {
+      document.removeEventListener("pointerdown", onInteraction);
+      document.removeEventListener("focusin", onInteraction);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -103,8 +172,11 @@ export function WhatsAppAssistant() {
     const viewport = window.visualViewport;
     if (!viewport) return;
     const update = () => {
-      setKeyboardVisible(viewport.height < window.innerHeight * 0.72);
+      const visible = viewport.height < window.innerHeight * 0.72;
+      keyboardVisibleRef.current = visible;
+      setKeyboardVisible(visible);
       setViewportHeight(viewport.height);
+      reevaluateRef.current();
     };
     update();
     viewport.addEventListener("resize", update);
@@ -115,8 +187,10 @@ export function WhatsAppAssistant() {
 
   function showPanel() {
     openRef.current = true;
+    seenRef.current = true;
+    reevaluateRef.current();
     setOpen(true);
-    setInvitation(false);
+    hideInvitationRef.current();
     try { window.sessionStorage.setItem(assistantSettings.invitationSessionKey, "1"); } catch { /* Optional storage. */ }
   }
 
@@ -124,6 +198,16 @@ export function WhatsAppAssistant() {
     setOpen(false);
     openRef.current = false;
     bubbleRef.current?.focus();
+  }
+
+  function openFromInvitation() {
+    pushGtmEvent({ event: "whatsapp_invitation_click", page_context: route.context });
+    showPanel();
+  }
+
+  function dismissInvitation() {
+    pushGtmEvent({ event: "whatsapp_invitation_dismiss", page_context: route.context });
+    hideInvitationRef.current();
   }
 
   return (
@@ -142,7 +226,7 @@ export function WhatsAppAssistant() {
         </div>
         <div className="mw-wa-panel__footer"><a className="mw-wa-submit" href={buildAssistantWhatsAppUrl(contactLinks.whatsapp, message || "Hola, tengo una consulta para MetalWolft.")} target="_blank" rel="noopener noreferrer"><WhatsAppIcon />Continuar en WhatsApp</a><p>Lunes a viernes · 08:00–19:00</p></div>
       </div>}
-      {!open && invitation && route.invitation && <div className="mw-wa-invitation" role="status"><span>{route.invitation}</span><button type="button" aria-label="Cerrar invitación" onClick={() => setInvitation(false)}>×</button><button type="button" onClick={showPanel}>Consultar</button></div>}
+      {!open && invitation && route.enabled && <div className={`mw-wa-invitation${invitation === "leaving" ? " is-leaving" : ""}`} role="status"><button className="mw-wa-invitation__open" type="button" onClick={openFromInvitation}><strong>{route.invitation}</strong><span>Habla con tu fabricante</span></button><button className="mw-wa-invitation__close" type="button" aria-label="Cerrar invitación" onClick={dismissInvitation}>×</button></div>}
       <button ref={bubbleRef} type="button" className="mw-wa-bubble" aria-label={open ? "Cerrar asistencia por WhatsApp" : "Abrir asistencia por WhatsApp"} aria-expanded={open} onClick={() => open ? closePanel() : showPanel()}><WhatsAppIcon /></button>
     </aside>
   );
