@@ -71,6 +71,12 @@ test("panel and invitation motion keep close mounted, reversible and reduced-mot
   assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
 });
 
+test("avatar begins loading before the panel opens and uses the same static URL", async () => {
+  const source = await readFile(new URL("../components/layout/WhatsAppAssistant.tsx", import.meta.url), "utf8");
+  assert.match(source, /if \(!route\.enabled\) return;\s*const avatar = new window\.Image\(\);\s*avatar\.src = "\/images\/whatsapp-avatar\.webp"/);
+  assert.match(source, /<Image className="mw-wa-avatar" src="\/images\/whatsapp-avatar\.webp"[^>]*loading="eager" unoptimized/);
+});
+
 test("WhatsApp message replaces the centralized default without duplicate query parameters", () => {
   const url = new URL(buildAssistantWhatsAppUrl("https://wa.me/34634112604?text=Anterior", " ¿Cuánto cuesta? "));
   assert.equal(url.pathname, "/34634112604");
