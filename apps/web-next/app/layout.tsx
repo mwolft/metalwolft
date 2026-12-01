@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { BackToTopButton } from "@/components/layout/BackToTopButton";
+import { WhatsAppAssistant } from "@/components/layout/WhatsAppAssistant";
 import { ScrollRestoration } from "@/components/layout/ScrollRestoration";
 import { GtmAnalytics } from "@/components/analytics/GtmAnalytics";
 import { CookieConsentBanner } from "@/components/analytics/CookieConsentBanner";
@@ -47,6 +48,7 @@ export default function RootLayout({
               <main className="mw-site-main">{children}</main>
               <SiteFooter />
               <BackToTopButton />
+              <WhatsAppAssistant />
             </div>
           </NotificationProvider>
         </CartProvider>
