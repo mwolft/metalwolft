@@ -157,7 +157,7 @@ def prepare_codespaces():
     os.environ["ADMIN_PW"] = password
     if production_read_only:
         # A Codespaces process may inspect production, but cannot update it.
-        os.environ["PGOPTIONS"] = "-c default_transaction_read_only=on -c statement_timeout=5000 -c lock_timeout=1000"
+        os.environ["PGOPTIONS"] = "-c default_transaction_read_only=on"
     persist_local_environment(username, password)
     head = repository_head()
     from api.models import db
@@ -192,12 +192,15 @@ def verify_remote_target(url, environ, *, connect=None):
         import psycopg2
         connect = psycopg2.connect
     try:
-        connection = connect(url, connect_timeout=3, options="-c statement_timeout=5000 -c lock_timeout=1000 -c default_transaction_read_only=on")
+        connection = connect(url, connect_timeout=3, options="-c default_transaction_read_only=on")
     except Exception as exc:
-        raise BackendSetupError("Cannot connect to the verified Neon development endpoint.") from exc
+        raise BackendSetupError("Cannot connect to the verified Neon endpoint.") from exc
     try:
         connection.set_session(readonly=True, autocommit=False)
         with connection.cursor() as cursor:
+            # Neon poolers reject timeout parameters at startup; set them inside this transaction.
+            cursor.execute("SET LOCAL statement_timeout = '5s'")
+            cursor.execute("SET LOCAL lock_timeout = '1s'")
             cursor.execute("SELECT current_database(), current_user")
             database, user = cursor.fetchone()
             if database != unquote(parsed.path.lstrip("/")) or user != unquote(parsed.username):

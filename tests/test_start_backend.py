@@ -26,6 +26,7 @@ LOCAL_ENV = {
 class Cursor:
     def __init__(self, rows):
         self.rows = iter(rows)
+        self.statements = []
 
     def __enter__(self):
         return self
@@ -33,8 +34,8 @@ class Cursor:
     def __exit__(self, *_args):
         return False
 
-    def execute(self, _sql):
-        pass
+    def execute(self, sql):
+        self.statements.append(sql)
 
     def fetchone(self):
         return next(self.rows)
@@ -143,13 +144,17 @@ class StartBackendTest(unittest.TestCase):
     def test_known_production_endpoint_is_accepted_read_only(self):
         url = "postgresql://dev:secret@ep-empty-feather-ag41wwpr-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require"
         connection = Mock()
-        connection.cursor.return_value = Cursor([
+        cursor = Cursor([
             ("neondb", "dev"),
             [("alembic_version",), ("orders",)],
             [("head",)],
         ])
-        result = verify_remote_target(url, LOCAL_ENV, connect=Mock(return_value=connection))
+        connection.cursor.return_value = cursor
+        connect = Mock(return_value=connection)
+        result = verify_remote_target(url, LOCAL_ENV, connect=connect)
         self.assertEqual(result, ({"alembic_version", "orders"}, ["head"], True))
+        self.assertEqual(connect.call_args.kwargs["options"], "-c default_transaction_read_only=on")
+        self.assertEqual(cursor.statements[:2], ["SET LOCAL statement_timeout = '5s'", "SET LOCAL lock_timeout = '1s'"])
         connection.set_session.assert_called_once_with(readonly=True, autocommit=False)
         connection.rollback.assert_called_once()
 
