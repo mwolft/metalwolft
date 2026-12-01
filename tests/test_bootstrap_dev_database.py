@@ -1,6 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -11,6 +12,7 @@ from scripts.bootstrap_dev_database import (
     BootstrapExecutionError,
     BootstrapSafetyError,
     bootstrap_dev_database,
+    create_current_schema,
     validate_database_url,
 )
 
@@ -38,8 +40,12 @@ class FakeDb:
     def __init__(self, calls):
         self.calls = calls
         self.engine = object()
+        self.constraint = SimpleNamespace(name="ck_supplier_invoices_legacy_expense_classification_audit_complete")
+        self.metadata = SimpleNamespace(tables={"supplier_invoices": SimpleNamespace(constraints=[self.constraint])})
 
     def create_all(self):
+        if self.constraint.name != "ck_supplier_invoices_legacy_expense_audit_complete":
+            raise AssertionError("PostgreSQL constraint name was not shortened")
         self.calls.append("create_all")
 
 
@@ -51,6 +57,13 @@ def fake_loader(calls):
 
 
 class BootstrapDevDatabaseTest(unittest.TestCase):
+    def test_constraint_name_is_restored_even_on_failure(self):
+        db = FakeDb([])
+        db.create_all = lambda: (_ for _ in ()).throw(RuntimeError("creation failed"))
+        with self.assertRaisesRegex(RuntimeError, "creation failed"):
+            create_current_schema(db)
+        self.assertEqual(db.constraint.name, "ck_supplier_invoices_legacy_expense_classification_audit_complete")
+
     def test_rejects_neon_database_url(self):
         with self.assertRaises(BootstrapSafetyError):
             validate_database_url(

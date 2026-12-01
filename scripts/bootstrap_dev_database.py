@@ -150,6 +150,20 @@ def stamp_alembic_head() -> None:
     stamp(directory="src/migrations", revision="head")
 
 
+def create_current_schema(db) -> None:
+    # PostgreSQL rejects this historical model constraint name above 63 bytes.
+    constraint = next(
+        item for item in db.metadata.tables["supplier_invoices"].constraints
+        if item.name == "ck_supplier_invoices_legacy_expense_classification_audit_complete"
+    )
+    original_name = constraint.name
+    try:
+        constraint.name = "ck_supplier_invoices_legacy_expense_audit_complete"
+        db.create_all()
+    finally:
+        constraint.name = original_name
+
+
 def _app_context(app):
     app_context = getattr(app, "app_context", None)
     if app_context is None:
@@ -193,7 +207,7 @@ def bootstrap_dev_database(
 
         try:
             output(f"Creating current schema in {target.safe_description()}...")
-            db.create_all()
+            create_current_schema(db)
             output("Stamping Alembic revision head without replaying historical migrations...")
             alembic_stamper()
         except Exception as exc:
