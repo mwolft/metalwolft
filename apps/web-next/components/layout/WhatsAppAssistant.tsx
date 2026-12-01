@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { assistantSettings, buildAssistantWhatsAppUrl, getAssistantRoute, isWithinAttentionHours } from "@/lib/whatsapp-assistant";
 import { pushGtmEvent } from "@/lib/analytics";
 import { contactLinks } from "@/lib/contact";
+import { whatsappAvatarDataUrl } from "@/lib/whatsapp-avatar-data";
 
 const topics = [
   ["Tomar medidas", "Hola, necesito ayuda para tomar las medidas de mi reja."],
@@ -54,7 +55,8 @@ export function WhatsAppAssistant() {
   useEffect(() => {
     if (!route.enabled) return;
     const avatar = new window.Image();
-    avatar.src = "/images/whatsapp-avatar.webp";
+    avatar.src = whatsappAvatarDataUrl;
+    void avatar.decode().catch(() => {});
   }, [route.enabled]);
 
   useEffect(() => {
@@ -260,7 +262,7 @@ export function WhatsAppAssistant() {
       {panelPhase && <div className={`mw-wa-panel${panelPhase === "entering" ? " is-entering" : ""}${panelPhase === "closing" ? " is-closing" : ""}`} ref={panelRef} aria-hidden={panelPhase === "closing"} inert={panelPhase === "closing"} onAnimationEnd={(event) => { if (event.target === event.currentTarget && panelPhaseRef.current === "entering") { panelPhaseRef.current = "open"; setPanelPhase("open"); } }}>
         <span className="mw-wa-panel__fold" aria-hidden="true" />
         <div className="mw-wa-panel__header">
-          <Image className="mw-wa-avatar" src="/images/whatsapp-avatar.webp" alt="" width={48} height={48} loading="eager" unoptimized />
+          <Image className="mw-wa-avatar" src={whatsappAvatarDataUrl} alt="" width={48} height={48} loading="eager" unoptimized />
           <div className="mw-wa-panel__identity"><strong>MetalWolft</strong><span>Habla con tu fabricante</span></div>
           <button type="button" className="mw-wa-close" aria-label="Cerrar asistencia" onClick={closePanel}>×</button>
         </div>

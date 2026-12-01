@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { assistantSettings, buildAssistantWhatsAppUrl, getAssistantRoute, isWithinAttentionHours } from "./whatsapp-assistant.ts";
+import { whatsappAvatarDataUrl } from "./whatsapp-avatar-data.ts";
 
 test("Madrid attention hours respect weekdays and daylight saving time", () => {
   assert.equal(isWithinAttentionHours(new Date("2026-01-05T06:59:00Z")), false);
@@ -71,10 +72,12 @@ test("panel and invitation motion keep close mounted, reversible and reduced-mot
   assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
 });
 
-test("avatar begins loading before the panel opens and uses the same static URL", async () => {
+test("avatar uses the original WebP inline and decodes before the panel opens", async () => {
   const source = await readFile(new URL("../components/layout/WhatsAppAssistant.tsx", import.meta.url), "utf8");
-  assert.match(source, /if \(!route\.enabled\) return;\s*const avatar = new window\.Image\(\);\s*avatar\.src = "\/images\/whatsapp-avatar\.webp"/);
-  assert.match(source, /<Image className="mw-wa-avatar" src="\/images\/whatsapp-avatar\.webp"[^>]*loading="eager" unoptimized/);
+  const original = await readFile(new URL("../public/images/whatsapp-avatar.webp", import.meta.url));
+  assert.equal(whatsappAvatarDataUrl, `data:image/webp;base64,${original.toString("base64")}`);
+  assert.match(source, /if \(!route\.enabled\) return;\s*const avatar = new window\.Image\(\);\s*avatar\.src = whatsappAvatarDataUrl;\s*void avatar\.decode\(\)/);
+  assert.match(source, /<Image className="mw-wa-avatar" src=\{whatsappAvatarDataUrl\}[^>]*loading="eager" unoptimized/);
 });
 
 test("WhatsApp message replaces the centralized default without duplicate query parameters", () => {
