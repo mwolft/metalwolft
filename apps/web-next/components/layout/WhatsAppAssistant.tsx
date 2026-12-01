@@ -52,6 +52,12 @@ export function WhatsAppAssistant() {
   routeRef.current = route;
 
   useEffect(() => {
+    if (!route.enabled) return;
+    const avatar = new window.Image();
+    avatar.src = "/images/whatsapp-avatar.webp";
+  }, [route.enabled]);
+
+  useEffect(() => {
     if (panelPhase === "entering" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       panelPhaseRef.current = "open";
       setPanelPhase("open");
@@ -254,7 +260,7 @@ export function WhatsAppAssistant() {
       {panelPhase && <div className={`mw-wa-panel${panelPhase === "entering" ? " is-entering" : ""}${panelPhase === "closing" ? " is-closing" : ""}`} ref={panelRef} aria-hidden={panelPhase === "closing"} inert={panelPhase === "closing"} onAnimationEnd={(event) => { if (event.target === event.currentTarget && panelPhaseRef.current === "entering") { panelPhaseRef.current = "open"; setPanelPhase("open"); } }}>
         <span className="mw-wa-panel__fold" aria-hidden="true" />
         <div className="mw-wa-panel__header">
-          <Image className="mw-wa-avatar" src="/images/whatsapp-avatar.webp" alt="" width={48} height={48} />
+          <Image className="mw-wa-avatar" src="/images/whatsapp-avatar.webp" alt="" width={48} height={48} loading="eager" unoptimized />
           <div className="mw-wa-panel__identity"><strong>MetalWolft</strong><span>Habla con tu fabricante</span></div>
           <button type="button" className="mw-wa-close" aria-label="Cerrar asistencia" onClick={closePanel}>×</button>
         </div>
