@@ -2,30 +2,33 @@ export const assistantSettings = {
   timeZone: "Europe/Madrid",
   openingHour: 8,
   closingHour: 19,
-  invitationDelayMs: 20_000,
-  invitationDurationMs: 8_000,
+  INVITATION_DELAY_MS: 15_000,
+  INVITATION_DURATION_MS: 10_000,
   invitationSessionKey: "mw_whatsapp_invitation_v1"
 } as const;
 
-export type AssistantRoute = { enabled: boolean; invitation: string | null };
+export type AssistantContext = "inicio" | "catalogo" | "producto" | "configurador" | "instalacion" | "carrito" | "otras";
+export type AssistantRoute = { enabled: boolean; invitation: string; context: AssistantContext };
 
-export function getAssistantRoute(pathname: string): AssistantRoute {
+export function getAssistantRoute(pathname: string, configuratorInteracted = false): AssistantRoute {
   if (
     /^\/(checkout|mi-cuenta|admin|login|registro|reset-password|forgot-password)(\/|$)/.test(pathname) ||
     /^\/diseno-previo\/(checkout|confirmado)(\/|$)/.test(pathname) ||
     pathname === "/thank-you"
-  ) return { enabled: false, invitation: null };
-  if (pathname === "/cart") return { enabled: true, invitation: null };
-  if (pathname === "/") return { enabled: true, invitation: "¿Buscas una reja de seguridad a medida?" };
-  if (pathname === "/rejas-para-ventanas/abatibles") return { enabled: true, invitation: "¿Tienes dudas sobre el sistema de apertura?" };
-  if (pathname === "/rejas-para-ventanas") return { enabled: true, invitation: "¿Necesitas ayuda para elegir tu reja?" };
-  if (pathname === "/instalation-rejas-para-ventanas" || pathname === "/medir-hueco-rejas-para-ventanas") {
-    return { enabled: true, invitation: "¿Tienes dudas sobre cómo instalar tu reja?" };
+  ) return { enabled: false, invitation: "", context: "otras" };
+  if (pathname === "/") return { enabled: true, invitation: "¿Necesitas ayuda con tus rejas?", context: "inicio" };
+  if (pathname === "/cart") return { enabled: true, invitation: "¿Alguna duda antes de realizar tu pedido?", context: "carrito" };
+  if (pathname === "/instalation-rejas-para-ventanas") {
+    return { enabled: true, invitation: "¿Tienes dudas sobre el montaje?", context: "instalacion" };
+  }
+  if (["/rejas-para-ventanas", "/rejas-para-ventanas/abatibles", "/rejas-para-ventanas-modernas", "/rejas-para-ventanas-sin-obra"].includes(pathname)) {
+    return { enabled: true, invitation: "¿No sabes qué modelo elegir?", context: "catalogo" };
   }
   if (/^\/rejas-para-ventanas\/[^/]+$/.test(pathname)) {
-    return { enabled: true, invitation: "¿Necesitas ayuda con las medidas de este modelo?" };
+    if (configuratorInteracted) return { enabled: true, invitation: "¿Necesitas ayuda con las medidas?", context: "configurador" };
+    return { enabled: true, invitation: "¿Tienes dudas sobre esta reja?", context: "producto" };
   }
-  return { enabled: true, invitation: null };
+  return { enabled: true, invitation: "¿Necesitas ayuda?", context: "otras" };
 }
 
 export function isWithinAttentionHours(date: Date): boolean {

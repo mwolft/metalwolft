@@ -199,10 +199,12 @@ textarea:focus-visible {
 .mw-wa-panel__footer { flex: none; padding: .75rem 1rem; border-top: 1px solid #edf0ef; background: #fff; text-align: center; }
 .mw-wa-panel__footer p { margin: .45rem 0 0; color: #58666b; font-size: .73rem; }
 .mw-wa-submit { display: flex; justify-content: center; align-items: center; gap: .5rem; width: 100%; min-height: 2.8rem; border-radius: .55rem; background: var(--mw-accent-dark); color: #fff; font-weight: 700; text-decoration: none; }
-.mw-wa-invitation { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .7rem; font-size: .82rem; }
-.mw-wa-invitation span { flex: 1 1 10rem; }
-.mw-wa-invitation button { min-height: 2.25rem; border: 0; border-radius: .4rem; background: #edf4ef; color: #16482e; }
-.mw-wa-invitation button[aria-label] { order: 2; min-width: 2.25rem; background: transparent; font-size: 1.2rem; }
+.mw-wa-invitation { display: flex; align-items: flex-start; gap: .4rem; padding: .65rem .7rem; font-size: .82rem; }
+.mw-wa-invitation__open { flex: 1; min-width: 0; padding: .25rem; border: 0; background: transparent; color: var(--mw-text); cursor: pointer; font: inherit; text-align: left; }
+.mw-wa-invitation__open strong, .mw-wa-invitation__open span { display: block; }
+.mw-wa-invitation__open span { margin-top: .2rem; color: var(--mw-muted); }
+.mw-wa-invitation__close { flex: none; width: 2rem; height: 2rem; border: 0; background: transparent; color: var(--mw-muted); cursor: pointer; font-size: 1.2rem; }
+.mw-wa-invitation.is-leaving { opacity: 0; transform: translateY(.5rem); pointer-events: none; transition: opacity .18s ease-out, transform .18s ease-out; }
 
 @media (max-width: 640px) {
   .mw-wa-assistant { right: max(.75rem, env(safe-area-inset-left), env(safe-area-inset-right)); bottom: max(4.5rem, calc(env(safe-area-inset-bottom) + 4.5rem)); }
@@ -215,6 +217,10 @@ textarea:focus-visible {
 @media (prefers-reduced-motion: no-preference) {
   .mw-wa-panel, .mw-wa-invitation { animation: mw-wa-enter .18s ease-out; }
   @keyframes mw-wa-enter { from { opacity: 0; transform: translateY(.5rem); } to { opacity: 1; transform: translateY(0); } }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mw-wa-invitation.is-leaving { transition: none; }
 }
 
 .mw-visually-hidden {
