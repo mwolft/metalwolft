@@ -67,6 +67,23 @@ export function WhatsAppAssistant() {
     }
   }, [panelPhase]);
 
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    // React's delegated touch listener may be passive; cancel only eligible gestures on this panel.
+    const preventDocumentScroll = (event: TouchEvent) => {
+      const swipe = swipeRef.current;
+      if (!swipe || event.touches.length !== 1 || event.touches[0].identifier !== swipe.identifier) return;
+      if (window.getSelection()?.toString()) {
+        swipeRef.current = null;
+        return;
+      }
+      if (event.cancelable) event.preventDefault();
+    };
+    panel.addEventListener("touchmove", preventDocumentScroll, { passive: false });
+    return () => panel.removeEventListener("touchmove", preventDocumentScroll);
+  }, [panelPhase]);
+
   useEffect(() => () => {
     if (panelCloseTimerRef.current !== undefined) window.clearTimeout(panelCloseTimerRef.current);
   }, []);
