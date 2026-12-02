@@ -2,9 +2,9 @@
 
 import { usePathname } from "next/navigation";
 import Image from "next/image";
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, TouchEvent as ReactTouchEvent } from "react";
 import { useEffect, useRef, useState } from "react";
-import { assistantSettings, assistantSwipeOffset, buildAssistantWhatsAppUrl, getAssistantRoute, isWithinAttentionHours, shouldCloseAssistantSwipe } from "@/lib/whatsapp-assistant";
+import { assistantSettings, buildAssistantWhatsAppUrl, getAssistantRoute, isWithinAttentionHours, shouldCloseAssistantSwipe } from "@/lib/whatsapp-assistant";
 import { pushGtmEvent } from "@/lib/analytics";
 import { contactLinks } from "@/lib/contact";
 import { whatsappAvatarDataUrl } from "@/lib/whatsapp-avatar-data";
@@ -37,13 +37,11 @@ export function WhatsAppAssistant() {
   const [activeTopic, setActiveTopic] = useState<string | null>(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
-  const [dragOffset, setDragOffset] = useState(0);
-  const [dragging, setDragging] = useState(false);
   const bubbleRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const panelPhaseRef = useRef<PanelPhase>(null);
   const panelCloseTimerRef = useRef<number | undefined>(undefined);
-  const dragRef = useRef<{ pointerId: number; startY: number } | null>(null);
+  const swipeRef = useRef<{ identifier: number; startX: number; startY: number; scrollY: number } | null>(null);
   const openRef = useRef(false);
   const routeRef = useRef(route);
   const invitationRef = useRef(false);
@@ -225,9 +223,7 @@ export function WhatsAppAssistant() {
       panelCloseTimerRef.current = undefined;
     }
     openRef.current = true;
-    dragRef.current = null;
-    setDragging(false);
-    setDragOffset(0);
+    swipeRef.current = null;
     seenRef.current = true;
     reevaluateRef.current();
     if (panelPhaseRef.current !== "open" && panelPhaseRef.current !== "entering") {
@@ -240,8 +236,7 @@ export function WhatsAppAssistant() {
 
   function closePanel() {
     if (!openRef.current) return;
-    dragRef.current = null;
-    setDragging(false);
+    swipeRef.current = null;
     openRef.current = false;
     panelPhaseRef.current = "closing";
     setPanelPhase("closing");
@@ -249,7 +244,6 @@ export function WhatsAppAssistant() {
       if (panelPhaseRef.current === "closing") {
         panelPhaseRef.current = null;
         setPanelPhase(null);
-        setDragOffset(0);
       }
       panelCloseTimerRef.current = undefined;
     }, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : PANEL_CLOSE_MS);
@@ -266,48 +260,43 @@ export function WhatsAppAssistant() {
     exitInvitationRef.current();
   }
 
-  function onHeaderPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.pointerType !== "touch" || !event.isPrimary || dragRef.current ||
-        !window.matchMedia("(max-width: 640px)").matches ||
-        panelPhaseRef.current !== "open" ||
-        (event.target instanceof Element && event.target.closest("button, a, input, textarea, select"))) return;
-    dragRef.current = { pointerId: event.pointerId, startY: event.clientY };
-    setDragging(true);
-    event.currentTarget.setPointerCapture(event.pointerId);
+  function onPanelTouchStart(event: ReactTouchEvent<HTMLDivElement>) {
+    swipeRef.current = null;
+    if (event.touches.length !== 1 || keyboardVisible ||
+        !window.matchMedia("(max-width: 640px)").matches || panelPhaseRef.current !== "open" ||
+        !(event.target instanceof Element) ||
+        event.target.closest("button, a, input, textarea, select, label, [contenteditable], [role='button']") ||
+        window.getSelection()?.toString()) return;
+
+    const body = panelRef.current?.querySelector<HTMLElement>(".mw-wa-panel__body");
+    if (body?.contains(event.target) && body.scrollHeight > body.clientHeight + 1) return;
+
+    const touch = event.touches[0];
+    swipeRef.current = { identifier: touch.identifier, startX: touch.clientX, startY: touch.clientY, scrollY: window.scrollY };
   }
 
-  function onHeaderPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-    const drag = dragRef.current;
-    if (drag?.pointerId !== event.pointerId || panelPhaseRef.current !== "open") return;
-    setDragOffset(assistantSwipeOffset(event.clientY - drag.startY));
+  function onPanelTouchMove(event: ReactTouchEvent<HTMLDivElement>) {
+    if (event.touches.length !== 1) swipeRef.current = null;
   }
 
-  function onHeaderPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
-    const drag = dragRef.current;
-    if (drag?.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    setDragging(false);
-    const deltaY = event.clientY - drag.startY;
-    if (shouldCloseAssistantSwipe(deltaY)) {
-      setDragOffset(assistantSwipeOffset(deltaY));
-      closePanel();
-    } else {
-      setDragOffset(0);
-    }
+  function onPanelTouchEnd(event: ReactTouchEvent<HTMLDivElement>) {
+    const swipe = swipeRef.current;
+    swipeRef.current = null;
+    if (!swipe || event.touches.length || panelPhaseRef.current !== "open" ||
+        window.scrollY !== swipe.scrollY || window.getSelection()?.toString()) return;
+    const touch = Array.from(event.changedTouches).find((item) => item.identifier === swipe.identifier);
+    if (touch && shouldCloseAssistantSwipe(touch.clientX - swipe.startX, touch.clientY - swipe.startY)) closePanel();
   }
 
-  function onHeaderPointerCancel(event: ReactPointerEvent<HTMLDivElement>) {
-    if (dragRef.current?.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    setDragging(false);
-    setDragOffset(0);
+  function onPanelTouchCancel() {
+    swipeRef.current = null;
   }
 
   return (
     <aside className={`mw-wa-assistant${keyboardVisible ? " is-keyboard-visible" : ""}`} style={viewportHeight ? { "--mw-wa-viewport-height": `${viewportHeight}px` } as CSSProperties : undefined} aria-label="Asistencia por WhatsApp">
-      {panelPhase && <div className={`mw-wa-panel${panelPhase === "entering" ? " is-entering" : ""}${panelPhase === "closing" ? " is-closing" : ""}${dragging ? " is-dragging" : ""}`} ref={panelRef} style={{ "--mw-wa-drag-y": `${dragOffset}px` } as CSSProperties} aria-hidden={panelPhase === "closing"} inert={panelPhase === "closing"} onAnimationEnd={(event) => { if (event.target === event.currentTarget && panelPhaseRef.current === "entering") { panelPhaseRef.current = "open"; setPanelPhase("open"); } }}>
+      {panelPhase && <div className={`mw-wa-panel${panelPhase === "entering" ? " is-entering" : ""}${panelPhase === "closing" ? " is-closing" : ""}`} ref={panelRef} aria-hidden={panelPhase === "closing"} inert={panelPhase === "closing"} onTouchStart={onPanelTouchStart} onTouchMove={onPanelTouchMove} onTouchEnd={onPanelTouchEnd} onTouchCancel={onPanelTouchCancel} onAnimationEnd={(event) => { if (event.target === event.currentTarget && panelPhaseRef.current === "entering") { panelPhaseRef.current = "open"; setPanelPhase("open"); } }}>
         <span className="mw-wa-panel__fold" aria-hidden="true" />
-        <div className="mw-wa-panel__header" onPointerDown={onHeaderPointerDown} onPointerMove={onHeaderPointerMove} onPointerUp={onHeaderPointerUp} onPointerCancel={onHeaderPointerCancel} onLostPointerCapture={onHeaderPointerCancel}>
+        <div className="mw-wa-panel__header">
           <Image className="mw-wa-avatar" src={whatsappAvatarDataUrl} alt="" width={48} height={48} loading="eager" unoptimized />
           <div className="mw-wa-panel__identity"><strong>MetalWolft</strong><span>Habla con tu fabricante</span></div>
           <button type="button" className="mw-wa-close" aria-label="Cerrar asistencia" onClick={closePanel}>×</button>

@@ -54,10 +54,7 @@ export function buildAssistantWhatsAppUrl(baseUrl: string, message: string): str
 
 export const ASSISTANT_SWIPE_CLOSE_THRESHOLD_PX = 72;
 
-export function assistantSwipeOffset(deltaY: number) {
-  return Math.sign(deltaY) * Math.min(Math.abs(deltaY) * 0.35, 32);
-}
-
-export function shouldCloseAssistantSwipe(deltaY: number) {
-  return Math.abs(deltaY) >= ASSISTANT_SWIPE_CLOSE_THRESHOLD_PX;
+export function shouldCloseAssistantSwipe(deltaX: number, deltaY: number) {
+  return Math.abs(deltaY) >= ASSISTANT_SWIPE_CLOSE_THRESHOLD_PX &&
+    Math.abs(deltaY) > Math.abs(deltaX) * 1.5;
 }

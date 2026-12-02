@@ -189,7 +189,7 @@ textarea:focus-visible {
   100% { opacity: 1; transform: perspective(850px) rotateX(0deg) scaleY(1); }
 }
 @keyframes mw-wa-panel-fold {
-  0% { opacity: 1; transform: translateY(var(--mw-wa-drag-y, 0px)) perspective(850px) rotateX(0deg) scaleY(1); }
+  0% { opacity: 1; transform: perspective(850px) rotateX(0deg) scaleY(1); }
   17% { opacity: 1; transform: perspective(850px) rotateX(-8deg) scaleY(.96); }
   45% { opacity: 1; transform: perspective(850px) rotateX(22deg) scaleY(.72); }
   100% { opacity: 0; transform: perspective(850px) rotateX(-76deg) scaleY(.35); }
@@ -240,10 +240,7 @@ textarea:focus-visible {
 @media (max-width: 640px) {
   .mw-wa-assistant { right: max(.75rem, env(safe-area-inset-left), env(safe-area-inset-right)); left: max(.75rem, env(safe-area-inset-left), env(safe-area-inset-right)); bottom: max(4.5rem, calc(env(safe-area-inset-bottom) + 4.5rem)); }
   .mw-wa-panel, .mw-wa-invitation { width: 100%; }
-  .mw-wa-panel { transform-origin: center bottom; transform: translateY(var(--mw-wa-drag-y, 0px)); transition: transform 180ms ease-out; }
-  .mw-wa-panel.is-dragging { transition: none; }
-  .mw-wa-panel__header { position: relative; touch-action: none; }
-  .mw-wa-panel__header::before { content: ""; position: absolute; top: .3rem; left: 50%; width: 2.25rem; height: .1875rem; border-radius: 1rem; background: rgba(255, 255, 255, .65); transform: translateX(-50%); pointer-events: none; }
+  .mw-wa-panel { transform-origin: center bottom; }
   .mw-wa-assistant.is-keyboard-visible { bottom: max(.5rem, env(safe-area-inset-bottom)); }
   .mw-wa-panel { max-height: calc(min(100dvh, var(--mw-wa-viewport-height, 100dvh)) - 10.25rem); }
   .mw-wa-assistant.is-keyboard-visible .mw-wa-panel { max-height: calc(var(--mw-wa-viewport-height, 100dvh) - 6.25rem); }

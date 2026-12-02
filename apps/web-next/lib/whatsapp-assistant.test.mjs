@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
-import { ASSISTANT_SWIPE_CLOSE_THRESHOLD_PX, assistantSettings, assistantSwipeOffset, buildAssistantWhatsAppUrl, getAssistantRoute, isWithinAttentionHours, shouldCloseAssistantSwipe } from "./whatsapp-assistant.ts";
+import { ASSISTANT_SWIPE_CLOSE_THRESHOLD_PX, assistantSettings, buildAssistantWhatsAppUrl, getAssistantRoute, isWithinAttentionHours, shouldCloseAssistantSwipe } from "./whatsapp-assistant.ts";
 import { whatsappAvatarDataUrl } from "./whatsapp-avatar-data.ts";
 
 test("Madrid attention hours respect weekdays and daylight saving time", () => {
@@ -67,7 +67,7 @@ test("panel and invitation motion keep close mounted, reversible and reduced-mot
   assert.match(styles, /83% \{ opacity: 1; transform: perspective\(850px\) rotateX\(-8deg\) scaleY\(\.96\)/);
   assert.match(styles, /\.mw-wa-invitation\.is-leaving \{ animation: mw-wa-invitation-fold-out 220ms[^}]*pointer-events: none/);
   assert.match(styles, /@keyframes mw-wa-invitation-fold-in/);
-  assert.match(styles, /\.mw-wa-panel \{ transform-origin: center bottom; transform: translateY\(var\(--mw-wa-drag-y, 0px\)\); transition: transform 180ms ease-out; \}/);
+  assert.match(styles, /\.mw-wa-panel \{ transform-origin: center bottom; \}/);
   assert.match(styles, /@media \(hover: hover\) and \(pointer: fine\)/);
   assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
 });
@@ -80,24 +80,27 @@ test("avatar uses the original WebP inline and decodes before the panel opens", 
   assert.match(source, /<Image className="mw-wa-avatar" src=\{whatsappAvatarDataUrl\}[^>]*loading="eager" unoptimized/);
 });
 
-test("mobile swipe closes in either direction only beyond the threshold", async () => {
+test("mobile content swipe closes only for an intentional vertical gesture", async () => {
   assert.equal(ASSISTANT_SWIPE_CLOSE_THRESHOLD_PX, 72);
-  for (const delta of [-71, -1, 0, 1, 71]) assert.equal(shouldCloseAssistantSwipe(delta), false);
-  for (const delta of [-72, 72, -140, 140]) assert.equal(shouldCloseAssistantSwipe(delta), true);
-  assert.equal(assistantSwipeOffset(40), 14);
-  assert.equal(assistantSwipeOffset(-40), -14);
-  assert.equal(assistantSwipeOffset(200), 32);
-  assert.equal(assistantSwipeOffset(-200), -32);
+  for (const delta of [-71, -1, 0, 1, 71]) assert.equal(shouldCloseAssistantSwipe(0, delta), false);
+  for (const delta of [-72, 72, -140, 140]) assert.equal(shouldCloseAssistantSwipe(0, delta), true);
+  assert.equal(shouldCloseAssistantSwipe(60, 72), false);
+  assert.equal(shouldCloseAssistantSwipe(40, 72), true);
+  assert.equal(shouldCloseAssistantSwipe(120, 80), false);
 
   const source = await readFile(new URL("../components/layout/WhatsAppAssistant.tsx", import.meta.url), "utf8");
   const styles = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
-  assert.match(source, /event\.pointerType !== "touch" \|\| !event\.isPrimary \|\| dragRef\.current \|\|\s*!window\.matchMedia\("\(max-width: 640px\)"\)\.matches/);
-  assert.match(source, /event\.target\.closest\("button, a, input, textarea, select"\)/);
-  assert.match(source, /setPointerCapture\(event\.pointerId\)/);
-  assert.match(source, /onPointerCancel=\{onHeaderPointerCancel\} onLostPointerCapture=\{onHeaderPointerCancel\}/);
-  assert.match(source, /if \(shouldCloseAssistantSwipe\(deltaY\)\) \{[\s\S]*?closePanel\(\);[\s\S]*?\} else \{\s*setDragOffset\(0\)/);
-  assert.match(styles, /\.mw-wa-panel\.is-dragging \{ transition: none; \}/);
-  assert.match(styles, /\.mw-wa-panel__header \{ position: relative; touch-action: none; \}/);
+  assert.match(source, /onTouchStart=\{onPanelTouchStart\} onTouchMove=\{onPanelTouchMove\} onTouchEnd=\{onPanelTouchEnd\} onTouchCancel=\{onPanelTouchCancel\}/);
+  assert.match(source, /event\.touches\.length !== 1 \|\| keyboardVisible/);
+  assert.match(source, /event\.target\.closest\("button, a, input, textarea, select, label, \[contenteditable\], \[role='button'\]"\)/);
+  assert.match(source, /body\?\.contains\(event\.target\) && body\.scrollHeight > body\.clientHeight \+ 1/);
+  assert.match(source, /window\.getSelection\(\)\?\.toString\(\)/);
+  assert.match(source, /window\.scrollY !== swipe\.scrollY/);
+  assert.match(source, /if \(event\.touches\.length !== 1\) swipeRef\.current = null/);
+  assert.match(source, /function onPanelTouchCancel\(\) \{\s*swipeRef\.current = null/);
+  assert.match(source, /shouldCloseAssistantSwipe\(touch\.clientX - swipe\.startX, touch\.clientY - swipe\.startY\)\) closePanel\(\)/);
+  assert.doesNotMatch(source, /dragOffset|setPointerCapture|onHeaderPointerDown/);
+  assert.doesNotMatch(styles, /mw-wa-drag-y|mw-wa-panel__header::before/);
   assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
 });
 
