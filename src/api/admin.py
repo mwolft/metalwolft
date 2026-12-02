@@ -31,7 +31,7 @@ from wtforms.fields import (
     TextAreaField,
 )
 from .models import (
-    db, Users, Products, ProductImages,
+    db, Users, Products, ProductImages, OrderDeliveryDateChange,
     Categories, Subcategories, Cart,
     Orders, OrderDetails, Favorites,
     Posts, Comments, Invoices, VeriFactuRecord, DeliveryEstimateConfig,
@@ -416,6 +416,7 @@ class SecureAdminIndexView(AdminIndexView):
 
         delivery_config = delivery_preview = None
         delivery_error = None
+        delivery_warning = None
         if not _delivery_dashboard_ready():
             delivery_error = 'La previsión comercial estará disponible tras aplicar su migración.'
         else:
@@ -424,6 +425,11 @@ class SecureAdminIndexView(AdminIndexView):
                 if delivery_config:
                     delivery_preview = _delivery_dashboard_preview(
                         db.session, delivery_config, delivery_config.delivery_days, delivery_config.range_days)
+                    try:
+                        sample = SimpleNamespace(quantity=6, product=SimpleNamespace(opening_type='hinged'))
+                        estimate_with_calendar(db.session, delivery_config, [sample])
+                    except DeliveryCalendarUnavailable as exc:
+                        delivery_warning = f'Atención: algunos pedidos no podrán iniciar el pago: {exc}'
                 else:
                     delivery_error = 'No hay una configuración de entrega activa.'
             except (ValueError, DeliveryCalendarUnavailable) as exc:
@@ -605,6 +611,7 @@ class SecureAdminIndexView(AdminIndexView):
             delivery_config=delivery_config,
             delivery_preview=delivery_preview,
             delivery_error=delivery_error,
+            delivery_warning=delivery_warning,
             delivery_csrf=delivery_csrf,
             delivery_preview_url=self.get_url('.preview_delivery_estimate'),
             delivery_save_url=self.get_url('.save_delivery_estimate'),
@@ -2149,6 +2156,7 @@ class OrderAdminView(SafeModelView):
         'photo_actual_delivery_on',
         'estimated_delivery_at',
         'estimated_delivery_note',
+        'delivery_change_reason',
     ]
 
     form_groups = (
@@ -2156,6 +2164,7 @@ class OrderAdminView(SafeModelView):
             'order_status',
             'estimated_delivery_at',
             'estimated_delivery_note',
+            'delivery_change_reason',
         ]),
         ('Notificaciones del email de estado', [
             'send_sent_status_email',
@@ -2187,6 +2196,10 @@ class OrderAdminView(SafeModelView):
     ]
     column_details_list = [
         *column_list,
+        'original_delivery_start_at',
+        'original_delivery_end_at',
+        'automatic_delivery_at',
+        'delivery_history_summary',
         'customer_phone_snapshot',
         'shipping_address_summary',
         'work_order_action',
@@ -2215,6 +2228,11 @@ class OrderAdminView(SafeModelView):
         'order_status': 'Estado',
         'estimated_delivery_at': 'Entrega estimada',
         'estimated_delivery_note': 'Nota entrega',
+        'delivery_change_reason': 'Motivo del cambio de fecha',
+        'original_delivery_start_at': 'Inicio del intervalo original',
+        'original_delivery_end_at': 'Fin del intervalo original',
+        'automatic_delivery_at': 'Fecha automática original',
+        'delivery_history_summary': 'Histórico de fechas',
         'customer_phone_snapshot': 'Teléfono',
         'shipping_address_summary': 'Direcci\u00f3n de env\u00edo',
         'work_order_action': 'Fabricación',
@@ -2310,6 +2328,10 @@ class OrderAdminView(SafeModelView):
             'Nota (opcional)',
             render_kw={'rows': 2, 'maxlength': 255, 'placeholder': 'p.ej. Retraso por pintura'}
         ),
+        'delivery_change_reason': TextAreaField(
+            'Motivo del cambio de fecha (opcional)',
+            render_kw={'rows': 2, 'maxlength': 255},
+        ),
     }
 
     def edit_form(self, obj=None):
@@ -2334,11 +2356,19 @@ class OrderAdminView(SafeModelView):
 
         for field_name in self._ORDER_STATUS_EMAIL_OPTION_FIELDS:
             model.__dict__.pop(field_name, None)
+        model.__dict__.pop('delivery_change_reason', None)
 
         return super().on_model_change(form, model, is_created)
 
     def update_model(self, form, model):
         change = self._build_order_update_email_change(form=form, model=model)
+        if change.old_estimated_delivery_at != change.new_estimated_delivery_at:
+            self.session.add(OrderDeliveryDateChange(
+                order=model, previous_date=change.old_estimated_delivery_at,
+                new_date=change.new_estimated_delivery_at, source='flask_admin',
+                actor=(request.authorization.username if request.authorization else None),
+                reason=(form.delivery_change_reason.data or '').strip()[:255] or None,
+            ))
         photo_request = None
         photo_url = None
         options = change.status_email_options or {}

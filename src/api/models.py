@@ -639,6 +639,13 @@ class Orders(db.Model):
     locator = db.Column(db.String(10), nullable=False, unique=True)
     estimated_delivery_at = db.Column(db.Date, nullable=True)             
     estimated_delivery_note = db.Column(db.String(255), nullable=True)     
+    original_delivery_start_at = db.Column(db.Date, nullable=True)
+    original_delivery_end_at = db.Column(db.Date, nullable=True)
+    automatic_delivery_at = db.Column(db.Date, nullable=True)
+    delivery_date_changes = db.relationship(
+        'OrderDeliveryDateChange', back_populates='order', lazy=True,
+        order_by='OrderDeliveryDateChange.id',
+    )
 
     user = db.relationship('Users', backref='orders', lazy=True)
     order_details = db.relationship('OrderDetails', backref='order', lazy=True)
@@ -700,6 +707,16 @@ class Orders(db.Model):
     def delivery_receipt_action(self):
         """Virtual Flask-Admin detail column for the read-only delivery receipt."""
         return None
+
+    @property
+    def delivery_history_summary(self):
+        rows = []
+        for change in self.delivery_date_changes:
+            previous = change.previous_date.isoformat() if change.previous_date else 'sin fecha'
+            current = change.new_date.isoformat() if change.new_date else 'sin fecha'
+            reason = f' ({change.reason})' if change.reason else ''
+            rows.append(f'{change.changed_at:%d/%m/%Y %H:%M}: {previous} -> {current}{reason}')
+        return '\n'.join(rows) or 'Sin modificaciones de fecha'
 
     def __repr__(self):
         return f'<Order {self.id} by User {self.user_id}>'
@@ -776,6 +793,20 @@ class Orders(db.Model):
         return f"{letters}{numbers}"
 
 
+class OrderDeliveryDateChange(db.Model):
+    __tablename__ = 'order_delivery_date_change'
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False, index=True)
+    previous_date = db.Column(db.Date, nullable=True)
+    new_date = db.Column(db.Date, nullable=True)
+    changed_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+    reason = db.Column(db.String(255), nullable=True)
+    source = db.Column(db.String(40), nullable=False)
+    actor = db.Column(db.String(255), nullable=True)
+    order = db.relationship('Orders', back_populates='delivery_date_changes')
+
+
 class CheckoutSessions(db.Model):
     __tablename__ = "checkout_sessions"
 
@@ -798,6 +829,7 @@ class CheckoutSessions(db.Model):
     discount_amount = db.Column(db.Float, nullable=False, default=0.0)
     total_amount = db.Column(db.Float, nullable=False, default=0.0)
     quote_snapshot = db.Column(db.JSON, nullable=False)
+    delivery_estimate_snapshot = db.Column(db.JSON, nullable=True)
     customer_snapshot = db.Column(db.JSON, nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
     updated_at = db.Column(

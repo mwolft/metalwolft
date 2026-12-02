@@ -89,7 +89,7 @@ export function CartFlow({ deliveryEstimate }: { deliveryEstimate: DeliveryEstim
       {currentStep === "details" ? (
         <CartDetailsStep deliveryEstimate={contextualDeliveryEstimate} />
       ) : currentStep === "payment" ? (
-        <CartPaymentStep deliveryEstimate={contextualDeliveryEstimate} />
+        <CartPaymentStep deliveryEstimate={contextualEstimate} />
       ) : (
         <CartView deliveryEstimate={contextualDeliveryEstimate} />
       )}

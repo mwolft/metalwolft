@@ -4,6 +4,7 @@ import { Elements } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
 import type { CheckoutQuote } from "@/lib/checkout-client";
 import type { CheckoutCustomerDetails } from "@/lib/checkout-details";
+import type { DeliveryEstimate } from "@/lib/delivery-estimate";
 import { StripePaymentForm } from "@/components/cart/StripePaymentForm";
 
 const stripePublishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim();
@@ -15,6 +16,8 @@ type StripePaymentSectionProps = {
   initialQuote: CheckoutQuote;
   onQuoteUpdated: (quote: CheckoutQuote, requestedDiscountCode?: string | null) => void;
   onSessionExpired: () => void;
+  deliveryEstimate: DeliveryEstimate | null;
+  onDeliveryEstimateUpdated: (estimate: DeliveryEstimate) => void;
 };
 
 export function StripePaymentSection({
@@ -22,7 +25,9 @@ export function StripePaymentSection({
   discountCode,
   initialQuote,
   onQuoteUpdated,
-  onSessionExpired
+  onSessionExpired,
+  deliveryEstimate,
+  onDeliveryEstimateUpdated
 }: StripePaymentSectionProps) {
   if (!stripePromise) {
     return (
@@ -40,6 +45,8 @@ export function StripePaymentSection({
         initialQuote={initialQuote}
         onQuoteUpdated={onQuoteUpdated}
         onSessionExpired={onSessionExpired}
+        deliveryEstimate={deliveryEstimate}
+        onDeliveryEstimateUpdated={onDeliveryEstimateUpdated}
       />
     </Elements>
   );

@@ -35,6 +35,11 @@ export function DeliveryEstimate({
           <div className="mw-delivery-estimate__compact-heading">
             <p className="mw-delivery-estimate__compact-label">Entrega estimada:</p>
             <p className="mw-delivery-estimate__compact-range">{compactDateRange}</p>
+            {estimate.automatic_delivery_at ? (
+              <p className="mw-delivery-estimate__detail">
+                Fecha orientativa asignada: {formatCivilDateEs(estimate.automatic_delivery_at)}
+              </p>
+            ) : null}
           </div>
         ) : (
           <p className="mw-delivery-estimate__primary">

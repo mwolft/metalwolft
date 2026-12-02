@@ -9,6 +9,7 @@ export type DeliveryEstimate = {
   end_date: string;
   is_active: true;
   adjustments?: DeliveryEstimateAdjustment[];
+  automatic_delivery_at?: string;
 };
 
 type CivilDate = {
@@ -150,11 +151,20 @@ export function parseDeliveryEstimate(payload: unknown): DeliveryEstimate | null
         }];
       })
     : undefined;
+  const automaticDate = candidate.automatic_delivery_at === undefined
+    ? null : parseCivilDate(candidate.automatic_delivery_at);
+  if (candidate.automatic_delivery_at !== undefined && (
+    !automaticDate || civilDateKey(automaticDate) < civilDateKey(startDate) ||
+    civilDateKey(automaticDate) > civilDateKey(endDate)
+  )) {
+    return null;
+  }
 
   return {
     start_date: candidate.start_date as string,
     end_date: candidate.end_date as string,
     is_active: true,
+    ...(automaticDate ? { automatic_delivery_at: candidate.automatic_delivery_at as string } : {}),
     ...(adjustments === undefined ? {} : { adjustments })
   };
 }

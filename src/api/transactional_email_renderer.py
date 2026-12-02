@@ -54,6 +54,9 @@ def render_order_confirmation_email(
     total_amount,
     shipping_address=None,
     is_design_service=False,
+    estimated_delivery_start=None,
+    estimated_delivery_end=None,
+    estimated_delivery_date=None,
 ):
     order_reference_text = _required_text(order_reference, "order_reference")
     customer_name = _text(customer_firstname)
@@ -81,6 +84,12 @@ def render_order_confirmation_email(
     totals.append(f"TOTAL: {total_text}")
     totals_text = "\n".join(totals)
     shipping_text_body = "" if is_design_service else _render_order_shipping_text(shipping_address)
+    delivery_estimate_text = (
+        f"Entrega estimada: entre el {estimated_delivery_start} y el {estimated_delivery_end}. "
+        f"Fecha prevista: {estimated_delivery_date}.\n\n"
+        if not is_design_service and estimated_delivery_start and estimated_delivery_end and estimated_delivery_date
+        else ""
+    )
     confirmation_title = "Hemos recibido tu solicitud de diseño" if is_design_service else "¡Gracias por tu pedido!"
     confirmation_message = (
         "Hemos recibido correctamente tu solicitud de diseño previo. "
@@ -106,6 +115,7 @@ def render_order_confirmation_email(
         f"{plain_lines}\n\n"
         f"{totals_text}\n\n"
         f"{shipping_text_body}"
+        f"{delivery_estimate_text}"
         f"{confirmation_message}\n\n"
         "Gracias por confiar en MetalWolft.\n\n"
         "MetalWolft\n"
@@ -125,6 +135,12 @@ def render_order_confirmation_email(
         discount_row = _render_total_row("Descuento", f"−{discount_text}")
 
     shipping_html = "" if is_design_service else _render_order_shipping_html(shipping_address)
+    delivery_estimate_html = (
+        '<p style="margin:0 0 16px;font-size:14px;line-height:1.6;">'
+        f'Entrega estimada: entre el {escape(estimated_delivery_start)} y el '
+        f'{escape(estimated_delivery_end)}. Fecha prevista: {escape(estimated_delivery_date)}.</p>'
+        if delivery_estimate_text else ""
+    )
     shipping_total_row = "" if is_design_service else _render_total_row("Envío", shipping_text)
     html_title = "Hemos recibido tu solicitud de diseño" if is_design_service else "¡Gracias por tu pedido!"
     html_confirmation = (
@@ -169,6 +185,7 @@ def render_order_confirmation_email(
         f"{_render_total_row('TOTAL', total_text, emphasized=True)}"
         "</table>"
         f"{shipping_html}"
+        f"{delivery_estimate_html}"
         f'<div style="padding:18px;background:{COLOR_SURFACE_ALT};border-left:3px solid {COLOR_ACCENT};">'
         f'<p style="margin:0 0 5px;color:{COLOR_TEXT};font-size:15px;line-height:1.5;font-weight:600;">'
         f"{_html(html_next_step)}</p>"

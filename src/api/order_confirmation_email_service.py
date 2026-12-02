@@ -135,6 +135,9 @@ def _build_order_confirmation_email(
         total_amount=order.total_amount,
         shipping_address=None if is_design_service else shipping_address_from_customer_snapshot(customer_snapshot),
         is_design_service=is_design_service,
+        estimated_delivery_start=getattr(order, 'original_delivery_start_at', None).strftime('%d/%m/%Y') if getattr(order, 'original_delivery_start_at', None) else None,
+        estimated_delivery_end=getattr(order, 'original_delivery_end_at', None).strftime('%d/%m/%Y') if getattr(order, 'original_delivery_end_at', None) else None,
+        estimated_delivery_date=getattr(order, 'estimated_delivery_at', None).strftime('%d/%m/%Y') if getattr(order, 'estimated_delivery_at', None) else None,
     )
 
 

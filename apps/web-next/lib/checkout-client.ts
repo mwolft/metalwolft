@@ -1,3 +1,5 @@
+import type { DeliveryEstimate } from "@/lib/delivery-estimate";
+
 const CLIENT_LOCAL_API_URL = "http://127.0.0.1:3001";
 
 export type CheckoutQuoteLine = {
@@ -61,6 +63,7 @@ export type CreateStripePaymentIntentResponse = {
   payment_provider: string;
   provider_status: string | null;
   public_checkout_token: string | null;
+  delivery_estimate: DeliveryEstimate | null;
 };
 
 export type CreatePayPalOrderInput = {
@@ -78,6 +81,7 @@ export type CreatePayPalOrderResponse = {
   provider_status: string | null;
   public_checkout_token: string | null;
   checkout_summary: CheckoutQuote;
+  delivery_estimate: DeliveryEstimate | null;
   approve_url?: string | null;
   provider?: string;
 };

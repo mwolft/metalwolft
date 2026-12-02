@@ -82,6 +82,10 @@ from api.checkout_cart_cleanup import cleanup_cart_lines_from_checkout_quote
 from api.delivery_estimate_service import (
     DeliveryCalendarUnavailable, active_delivery_config, estimate_with_calendar,
 )
+from api.order_delivery_estimate_service import (
+    CheckoutDeliveryUnavailable, checkout_delivery_dates, prepare_checkout_delivery,
+    record_delivery_date_change,
+)
 from api.checkout_payment_security import is_modifiable_stripe_checkout_session
 from api.checkout_analytics import (
     CheckoutAnalyticsSnapshotError,
@@ -932,7 +936,7 @@ def _generate_public_checkout_token():
     raise ValueError("Unable to generate a unique public checkout token.")
 
 
-def _upsert_checkout_session(current_user, intent, existing_intent_id, idempotency_key, checkout_quote, customer_snapshot, payment_provider="stripe"):
+def _upsert_checkout_session(current_user, intent, existing_intent_id, idempotency_key, checkout_quote, customer_snapshot, payment_provider="stripe", delivery_estimate=None):
     checkout_session = None
 
     if existing_intent_id and payment_provider == "stripe":
@@ -976,6 +980,7 @@ def _upsert_checkout_session(current_user, intent, existing_intent_id, idempoten
     checkout_session.discount_amount = float(checkout_quote.get("discount_amount") or 0.0)
     checkout_session.total_amount = float(checkout_quote["total_amount"])
     checkout_session.quote_snapshot = checkout_quote
+    checkout_session.delivery_estimate_snapshot = delivery_estimate
     if customer_snapshot:
         checkout_session.customer_snapshot = _merge_customer_snapshot(
             checkout_session.customer_snapshot,
@@ -1253,7 +1258,7 @@ def _paypal_capture_matches_checkout_session(checkout_session, resource_details)
     return True, None
 
 
-def _upsert_paypal_checkout_session(current_user, checkout_quote, customer_snapshot, checkout_token=None, for_update=False):
+def _upsert_paypal_checkout_session(current_user, checkout_quote, customer_snapshot, checkout_token=None, for_update=False, delivery_estimate=None):
     checkout_session = None
     if checkout_token:
         checkout_session = _get_checkout_session_by_public_token(
@@ -1294,6 +1299,7 @@ def _upsert_paypal_checkout_session(current_user, checkout_quote, customer_snaps
     checkout_session.discount_amount = float(checkout_quote.get("discount_amount") or 0.0)
     checkout_session.total_amount = float(checkout_quote["total_amount"])
     checkout_session.quote_snapshot = checkout_quote
+    checkout_session.delivery_estimate_snapshot = delivery_estimate
     if customer_snapshot:
         checkout_session.customer_snapshot = _merge_customer_snapshot(
             checkout_session.customer_snapshot,
@@ -1314,6 +1320,7 @@ def _serialize_checkout_session_payment_state(checkout_session):
         "provider_status": checkout_session.provider_status,
         "public_checkout_token": checkout_session.public_checkout_token,
         "checkout_summary": checkout_session.quote_snapshot,
+        "delivery_estimate": checkout_session.delivery_estimate_snapshot,
     }
 
 
@@ -1373,14 +1380,23 @@ def _finalize_order_from_checkout_quote(user, checkout_quote, customer_snapshot,
             customer_snapshot = checkout_session.customer_snapshot or {}
             confirmation = build_web_checkout_confirmation_input(checkout_session)
 
+        delivery_dates = (
+            checkout_delivery_dates(checkout_session.delivery_estimate_snapshot)
+            if checkout_session and checkout_quote.get('checkout_kind') != 'design_service' else None
+        )
         creation = create_order_from_confirmed_input(
             db_session=db.session,
             user=user,
             quote_snapshot=checkout_quote,
             customer_snapshot=customer_snapshot,
             confirmation=confirmation,
+            estimated_delivery_at=delivery_dates[2] if delivery_dates else None,
         )
         new_order = creation.order
+        if delivery_dates:
+            new_order.original_delivery_start_at = delivery_dates[0]
+            new_order.original_delivery_end_at = delivery_dates[1]
+            new_order.automatic_delivery_at = delivery_dates[2]
         customer_context = creation.customer_context
 
         if creation.is_design_service_checkout:
@@ -1501,9 +1517,8 @@ def get_cart_delivery_estimate():
             return response, 404
 
         cart_items = Cart.query.filter_by(usuario_id=current_user['user_id']).all()
-        response = jsonify(
-            estimate_with_calendar(db.session, config, cart_items, include_adjustments=True)[0]
-        )
+        estimate, assigned = estimate_with_calendar(db.session, config, cart_items, include_adjustments=True)
+        response = jsonify({**estimate, 'automatic_delivery_at': assigned.isoformat()})
         response.headers['Access-Control-Allow-Origin'] = '*'
         response.headers['Access-Control-Expose-Headers'] = 'Authorization'
         response.headers['Cache-Control'] = 'private, no-store'
@@ -1572,6 +1587,7 @@ def create_payment_intent():
         checkout_quote = _build_checkout_quote_from_request(current_user, quote_request_data)
         if not checkout_quote["lines"]:
             return jsonify({"error": "Cart is empty"}), 400
+        delivery_estimate = prepare_checkout_delivery(db.session, current_user['user_id'], checkout_quote)
 
         try:
             validate_payment_amount("stripe", checkout_quote["total_amount"], currency="eur")
@@ -1667,7 +1683,8 @@ def create_payment_intent():
             idempotency_key=idempotency_key,
             checkout_quote=checkout_quote,
             customer_snapshot=customer_snapshot,
-            payment_provider="stripe"
+            payment_provider="stripe",
+            delivery_estimate=delivery_estimate,
         )
         db.session.commit()
 
@@ -1683,12 +1700,17 @@ def create_payment_intent():
             "checkout_session_status": checkout_session.status,
             "payment_provider": checkout_session.payment_provider,
             "provider_status": checkout_session.provider_status,
-            "public_checkout_token": checkout_session.public_checkout_token
+            "public_checkout_token": checkout_session.public_checkout_token,
+            "delivery_estimate": checkout_session.delivery_estimate_snapshot,
         }), 200
 
     except CustomerSnapshotValidationError as e:
         db.session.rollback()
         return _customer_snapshot_validation_response(e)
+    except (CheckoutDeliveryUnavailable, DeliveryCalendarUnavailable) as e:
+        db.session.rollback()
+        return jsonify({"error": str(e) if isinstance(e, CheckoutDeliveryUnavailable) else
+                        "No hay un calendario de entrega confirmado. Tu carrito se conserva; inténtalo más tarde."}), 503
     except ValueError as e:
         db.session.rollback()
         return jsonify({"error": str(e)}), 400
@@ -1806,6 +1828,7 @@ def create_paypal_order():
                 current_user.get("user_id")
             )
             return jsonify({"error": "Cart is empty"}), 400
+        delivery_estimate = prepare_checkout_delivery(db.session, current_user['user_id'], checkout_quote)
 
         try:
             validate_payment_amount("paypal", checkout_quote["total_amount"], currency="eur")
@@ -1821,7 +1844,8 @@ def create_paypal_order():
             checkout_quote=checkout_quote,
             customer_snapshot=customer_snapshot,
             checkout_token=checkout_token,
-            for_update=True
+            for_update=True,
+            delivery_estimate=delivery_estimate,
         )
 
         paypal_order = _paypal_request(
@@ -1859,6 +1883,10 @@ def create_paypal_order():
     except CustomerSnapshotValidationError as e:
         db.session.rollback()
         return _customer_snapshot_validation_response(e)
+    except (CheckoutDeliveryUnavailable, DeliveryCalendarUnavailable) as e:
+        db.session.rollback()
+        return jsonify({"error": str(e) if isinstance(e, CheckoutDeliveryUnavailable) else
+                        "No hay un calendario de entrega confirmado. Tu carrito se conserva; inténtalo más tarde."}), 503
     except ValueError as e:
         db.session.rollback()
         return jsonify({"error": str(e)}), 400
@@ -4839,6 +4867,14 @@ def handle_order(order_id):
         if "estimated_delivery_note" in data:
             order.estimated_delivery_note = data.get("estimated_delivery_note") or ""
 
+        reason = data.get('delivery_change_reason')
+        if reason is not None and (not isinstance(reason, str) or len(reason) > 255):
+            return jsonify({'message': 'Invalid delivery change reason.'}), 400
+        record_delivery_date_change(
+            db.session, order, old_estimated_delivery_at, source='admin_api',
+            actor=str(current_user['user_id']), reason=reason,
+        )
+
         change = _order_update_email_change(
             old_order_status=old_order_status,
             old_estimated_delivery_at=old_estimated_delivery_at,
@@ -5113,6 +5149,14 @@ def set_estimated_delivery(order_id):
 
     # Nota: setear o limpiar
     order.estimated_delivery_note = note if (note or note == "") else order.estimated_delivery_note
+
+    reason = data.get('delivery_change_reason')
+    if reason is not None and (not isinstance(reason, str) or len(reason) > 255):
+        return jsonify({'message': 'Invalid delivery change reason.'}), 400
+    record_delivery_date_change(
+        db.session, order, old_estimated_delivery_at, source='admin_api',
+        actor=str(current_user['user_id']), reason=reason,
+    )
 
     db.session.commit()
     _send_order_update_email_post_commit(
