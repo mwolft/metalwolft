@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
-import { assistantSettings, buildAssistantWhatsAppUrl, getAssistantRoute, isWithinAttentionHours } from "./whatsapp-assistant.ts";
+import { ASSISTANT_SWIPE_CLOSE_THRESHOLD_PX, assistantSettings, assistantSwipeOffset, buildAssistantWhatsAppUrl, getAssistantRoute, isWithinAttentionHours, shouldCloseAssistantSwipe } from "./whatsapp-assistant.ts";
 import { whatsappAvatarDataUrl } from "./whatsapp-avatar-data.ts";
 
 test("Madrid attention hours respect weekdays and daylight saving time", () => {
@@ -67,7 +67,7 @@ test("panel and invitation motion keep close mounted, reversible and reduced-mot
   assert.match(styles, /83% \{ opacity: 1; transform: perspective\(850px\) rotateX\(-8deg\) scaleY\(\.96\)/);
   assert.match(styles, /\.mw-wa-invitation\.is-leaving \{ animation: mw-wa-invitation-fold-out 220ms[^}]*pointer-events: none/);
   assert.match(styles, /@keyframes mw-wa-invitation-fold-in/);
-  assert.match(styles, /\.mw-wa-panel \{ transform-origin: center bottom; \}/);
+  assert.match(styles, /\.mw-wa-panel \{ transform-origin: center bottom; transform: translateY\(var\(--mw-wa-drag-y, 0px\)\); transition: transform 180ms ease-out; \}/);
   assert.match(styles, /@media \(hover: hover\) and \(pointer: fine\)/);
   assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
 });
@@ -78,6 +78,27 @@ test("avatar uses the original WebP inline and decodes before the panel opens", 
   assert.equal(whatsappAvatarDataUrl, `data:image/webp;base64,${original.toString("base64")}`);
   assert.match(source, /if \(!route\.enabled\) return;\s*const avatar = new window\.Image\(\);\s*avatar\.src = whatsappAvatarDataUrl;\s*void avatar\.decode\(\)/);
   assert.match(source, /<Image className="mw-wa-avatar" src=\{whatsappAvatarDataUrl\}[^>]*loading="eager" unoptimized/);
+});
+
+test("mobile swipe closes in either direction only beyond the threshold", async () => {
+  assert.equal(ASSISTANT_SWIPE_CLOSE_THRESHOLD_PX, 72);
+  for (const delta of [-71, -1, 0, 1, 71]) assert.equal(shouldCloseAssistantSwipe(delta), false);
+  for (const delta of [-72, 72, -140, 140]) assert.equal(shouldCloseAssistantSwipe(delta), true);
+  assert.equal(assistantSwipeOffset(40), 14);
+  assert.equal(assistantSwipeOffset(-40), -14);
+  assert.equal(assistantSwipeOffset(200), 32);
+  assert.equal(assistantSwipeOffset(-200), -32);
+
+  const source = await readFile(new URL("../components/layout/WhatsAppAssistant.tsx", import.meta.url), "utf8");
+  const styles = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(source, /event\.pointerType !== "touch" \|\| !event\.isPrimary \|\| dragRef\.current \|\|\s*!window\.matchMedia\("\(max-width: 640px\)"\)\.matches/);
+  assert.match(source, /event\.target\.closest\("button, a, input, textarea, select"\)/);
+  assert.match(source, /setPointerCapture\(event\.pointerId\)/);
+  assert.match(source, /onPointerCancel=\{onHeaderPointerCancel\} onLostPointerCapture=\{onHeaderPointerCancel\}/);
+  assert.match(source, /if \(shouldCloseAssistantSwipe\(deltaY\)\) \{[\s\S]*?closePanel\(\);[\s\S]*?\} else \{\s*setDragOffset\(0\)/);
+  assert.match(styles, /\.mw-wa-panel\.is-dragging \{ transition: none; \}/);
+  assert.match(styles, /\.mw-wa-panel__header \{ position: relative; touch-action: none; \}/);
+  assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
 });
 
 test("WhatsApp message replaces the centralized default without duplicate query parameters", () => {
