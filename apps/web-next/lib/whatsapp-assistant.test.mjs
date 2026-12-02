@@ -99,6 +99,11 @@ test("mobile content swipe closes only for an intentional vertical gesture", asy
   assert.match(source, /if \(event\.touches\.length !== 1\) swipeRef\.current = null/);
   assert.match(source, /function onPanelTouchCancel\(\) \{\s*swipeRef\.current = null/);
   assert.match(source, /shouldCloseAssistantSwipe\(touch\.clientX - swipe\.startX, touch\.clientY - swipe\.startY\)\) closePanel\(\)/);
+  assert.match(source, /panel\.addEventListener\("touchmove", preventDocumentScroll, \{ passive: false \}\)/);
+  assert.match(source, /return \(\) => panel\.removeEventListener\("touchmove", preventDocumentScroll\)/);
+  assert.match(source, /!swipe \|\| event\.touches\.length !== 1 \|\| event\.touches\[0\]\.identifier !== swipe\.identifier/);
+  assert.match(source, /if \(event\.cancelable\) event\.preventDefault\(\)/);
+  assert.match(styles, /\.mw-wa-panel__body, \.mw-wa-message textarea \{ overscroll-behavior: contain; \}/);
   assert.doesNotMatch(source, /dragOffset|setPointerCapture|onHeaderPointerDown/);
   assert.doesNotMatch(styles, /mw-wa-drag-y|mw-wa-panel__header::before/);
   assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
