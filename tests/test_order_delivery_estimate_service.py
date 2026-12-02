@@ -12,6 +12,7 @@ from api.order_delivery_estimate_service import (  # noqa: E402
     CheckoutDeliveryUnavailable, checkout_delivery_dates, prepare_checkout_delivery,
     record_delivery_date_change,
 )
+from api.models import Orders  # noqa: E402
 
 
 class DeliverySnapshotTest(unittest.TestCase):
@@ -45,7 +46,7 @@ class DeliverySnapshotTest(unittest.TestCase):
     def test_change_history_only_records_actual_date_change(self):
         changes = []
         session = SimpleNamespace(add=changes.append)
-        order = SimpleNamespace(estimated_delivery_at=date(2026, 12, 14))
+        order = Orders(total_amount=0, locator='TT0001', estimated_delivery_at=date(2026, 12, 14))
         self.assertFalse(record_delivery_date_change(session, order, date(2026, 12, 14), source='admin_api'))
         self.assertTrue(record_delivery_date_change(session, order, None, source='admin_api'))
         self.assertEqual(len(changes), 1)

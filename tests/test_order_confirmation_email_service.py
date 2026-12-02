@@ -1,6 +1,7 @@
 import copy
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -41,6 +42,25 @@ def checkout_quote():
 
 
 class OrderConfirmationEmailServiceTest(unittest.TestCase):
+    def test_confirmation_includes_frozen_estimate_once(self):
+        sent = []
+        logger = SimpleNamespace(info=lambda *args, **kwargs: None, error=lambda *args, **kwargs: None)
+        order = SimpleNamespace(
+            locator='AB1234', total_amount=180.5,
+            original_delivery_start_at=date(2026, 12, 10),
+            original_delivery_end_at=date(2026, 12, 15),
+            estimated_delivery_at=date(2026, 12, 14),
+        )
+        send_order_confirmation_email(
+            user=SimpleNamespace(email='cliente@example.test'), order=order,
+            checkout_quote=checkout_quote(), customer_firstname='Sergio',
+            mail_username='admin@example.test', logger=logger,
+            send_email_func=lambda **kwargs: sent.append(kwargs) or True,
+        )
+        self.assertEqual(len(sent), 1)
+        self.assertIn('Entrega estimada: entre el 10/12/2026 y el 15/12/2026', sent[0]['body'])
+        self.assertIn('Fecha prevista: 14/12/2026', sent[0]['body'])
+
     def test_email_uses_multipart_order_contract_without_attachment_or_invoice_text(self):
         sent = []
         logger = SimpleNamespace(info=lambda *args, **kwargs: None, error=lambda *args, **kwargs: None)

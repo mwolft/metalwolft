@@ -17,6 +17,13 @@ const validEstimate = {
   is_active: true
 };
 
+assert.deepEqual(parseDeliveryEstimate({
+  ...validEstimate, automatic_delivery_at: "2027-01-04"
+}), { ...validEstimate, automatic_delivery_at: "2027-01-04" });
+assert.equal(parseDeliveryEstimate({
+  ...validEstimate, automatic_delivery_at: "2027-01-06"
+}), null);
+
 {
   let capturedUrl = "";
   let capturedInit;

@@ -715,7 +715,8 @@ class Orders(db.Model):
             previous = change.previous_date.isoformat() if change.previous_date else 'sin fecha'
             current = change.new_date.isoformat() if change.new_date else 'sin fecha'
             reason = f' ({change.reason})' if change.reason else ''
-            rows.append(f'{change.changed_at:%d/%m/%Y %H:%M}: {previous} -> {current}{reason}')
+            moment = change.changed_at.isoformat(sep=' ', timespec='minutes')
+            rows.append(f'{moment}: {previous} -> {current}{reason}')
         return '\n'.join(rows) or 'Sin modificaciones de fecha'
 
     def __repr__(self):
@@ -800,7 +801,7 @@ class OrderDeliveryDateChange(db.Model):
     order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False, index=True)
     previous_date = db.Column(db.Date, nullable=True)
     new_date = db.Column(db.Date, nullable=True)
-    changed_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+    changed_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
     reason = db.Column(db.String(255), nullable=True)
     source = db.Column(db.String(40), nullable=False)
     actor = db.Column(db.String(255), nullable=True)

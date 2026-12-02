@@ -24,7 +24,7 @@ def upgrade():
         sa.Column('order_id', sa.Integer(), sa.ForeignKey('orders.id'), nullable=False),
         sa.Column('previous_date', sa.Date(), nullable=True),
         sa.Column('new_date', sa.Date(), nullable=True),
-        sa.Column('changed_at', sa.DateTime(), nullable=False, server_default=sa.func.now()),
+        sa.Column('changed_at', sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column('reason', sa.String(255), nullable=True),
         sa.Column('source', sa.String(40), nullable=False),
         sa.Column('actor', sa.String(255), nullable=True),

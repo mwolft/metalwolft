@@ -11,7 +11,7 @@ from io import BytesIO
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-from flask import request, Response, current_app, send_file, flash, redirect, session, url_for, render_template, jsonify
+from flask import request, Response, current_app, send_file, flash, redirect, session, url_for, render_template, jsonify, has_request_context
 from flask_admin import Admin, AdminIndexView, BaseView, expose
 from flask_admin.actions import action
 from markupsafe import Markup, escape
@@ -2253,6 +2253,12 @@ class OrderAdminView(SafeModelView):
     }
     column_formatters_detail = {
         **column_formatters,
+        'original_delivery_start_at': lambda v, c, m, p: m.original_delivery_start_at.strftime('%d/%m/%Y') if m.original_delivery_start_at else 'No registrado',
+        'original_delivery_end_at': lambda v, c, m, p: m.original_delivery_end_at.strftime('%d/%m/%Y') if m.original_delivery_end_at else 'No registrado',
+        'automatic_delivery_at': lambda v, c, m, p: m.automatic_delivery_at.strftime('%d/%m/%Y') if m.automatic_delivery_at else 'No registrado',
+        'delivery_history_summary': lambda v, c, m, p: Markup('<br>').join(
+            escape(line) for line in m.delivery_history_summary.splitlines()
+        ),
         'invoice_number': _format_order_invoice_detail,
         'customer_phone_snapshot': lambda v, c, m, p: m.customer_phone_snapshot or "—",
         'shipping_address_summary': lambda v, c, m, p: (
@@ -2366,7 +2372,7 @@ class OrderAdminView(SafeModelView):
             self.session.add(OrderDeliveryDateChange(
                 order=model, previous_date=change.old_estimated_delivery_at,
                 new_date=change.new_estimated_delivery_at, source='flask_admin',
-                actor=(request.authorization.username if request.authorization else None),
+                actor=(request.authorization.username if has_request_context() and request.authorization else None),
                 reason=(form.delivery_change_reason.data or '').strip()[:255] or None,
             ))
         photo_request = None

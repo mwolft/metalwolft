@@ -1320,7 +1320,7 @@ def _serialize_checkout_session_payment_state(checkout_session):
         "provider_status": checkout_session.provider_status,
         "public_checkout_token": checkout_session.public_checkout_token,
         "checkout_summary": checkout_session.quote_snapshot,
-        "delivery_estimate": checkout_session.delivery_estimate_snapshot,
+        "delivery_estimate": getattr(checkout_session, 'delivery_estimate_snapshot', None),
     }
 
 
@@ -1381,7 +1381,7 @@ def _finalize_order_from_checkout_quote(user, checkout_quote, customer_snapshot,
             confirmation = build_web_checkout_confirmation_input(checkout_session)
 
         delivery_dates = (
-            checkout_delivery_dates(checkout_session.delivery_estimate_snapshot)
+            checkout_delivery_dates(getattr(checkout_session, 'delivery_estimate_snapshot', None))
             if checkout_session and checkout_quote.get('checkout_kind') != 'design_service' else None
         )
         creation = create_order_from_confirmed_input(
@@ -1587,7 +1587,6 @@ def create_payment_intent():
         checkout_quote = _build_checkout_quote_from_request(current_user, quote_request_data)
         if not checkout_quote["lines"]:
             return jsonify({"error": "Cart is empty"}), 400
-        delivery_estimate = prepare_checkout_delivery(db.session, current_user['user_id'], checkout_quote)
 
         try:
             validate_payment_amount("stripe", checkout_quote["total_amount"], currency="eur")
@@ -1641,6 +1640,7 @@ def create_payment_intent():
             require_checkout_fields=True,
             fallback_snapshot={"email": current_user.get("email")},
         )
+        delivery_estimate = prepare_checkout_delivery(db.session, current_user['user_id'], checkout_quote)
         receipt_email = customer_snapshot["email"]
 
         # --- 2) Si existe PaymentIntent previo, lo modificamos ---
@@ -1701,7 +1701,7 @@ def create_payment_intent():
             "payment_provider": checkout_session.payment_provider,
             "provider_status": checkout_session.provider_status,
             "public_checkout_token": checkout_session.public_checkout_token,
-            "delivery_estimate": checkout_session.delivery_estimate_snapshot,
+            "delivery_estimate": getattr(checkout_session, 'delivery_estimate_snapshot', None),
         }), 200
 
     except CustomerSnapshotValidationError as e:

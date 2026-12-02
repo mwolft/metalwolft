@@ -29,7 +29,7 @@ if HAS_ADMIN_DEPS:
     from sqlalchemy.orm import configure_mappers  # noqa: E402
 
     import api.admin as admin_module  # noqa: E402
-    from api.models import Orders, Users, db  # noqa: E402
+    from api.models import OrderDeliveryDateChange, Orders, Users, db  # noqa: E402
 
 
 @unittest.skipUnless(HAS_ADMIN_DEPS, "Flask Admin test dependencies are not installed.")
@@ -226,6 +226,35 @@ class FlaskAdminOrderSentEmailOptionsTest(unittest.TestCase):
             db.session.commit()
 
         send_email.assert_not_called()
+
+    def test_date_edit_records_one_change_and_preserves_original_interval(self):
+        with self.app.app_context():
+            order = db.session.get(Orders, self.order_id)
+            order.original_delivery_start_at = date(2026, 12, 10)
+            order.original_delivery_end_at = date(2026, 12, 15)
+            order.automatic_delivery_at = date(2026, 12, 14)
+            order.estimated_delivery_at = date(2026, 12, 14)
+            db.session.commit()
+            order, form = self._edit_form(status="pendiente")
+            form.estimated_delivery_at.data = date(2026, 12, 15)
+            form.delivery_change_reason.data = "Ajuste comunicado"
+            sent = self._update(form, order)
+
+            change = OrderDeliveryDateChange.query.one()
+            self.assertEqual(change.previous_date, date(2026, 12, 14))
+            self.assertEqual(change.new_date, date(2026, 12, 15))
+            self.assertEqual(change.reason, "Ajuste comunicado")
+            self.assertEqual(order.original_delivery_start_at, date(2026, 12, 10))
+            self.assertEqual(order.automatic_delivery_at, date(2026, 12, 14))
+            self.assertEqual(len(sent), 1)
+
+    def test_note_only_edit_keeps_email_but_no_date_history(self):
+        with self.app.app_context():
+            order, form = self._edit_form(status="pendiente")
+            form.estimated_delivery_note.data = "Nueva nota"
+            sent = self._update(form, order)
+            self.assertEqual(OrderDeliveryDateChange.query.count(), 0)
+            self.assertEqual(len(sent), 1)
 
 
 if __name__ == "__main__":
