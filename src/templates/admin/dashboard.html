@@ -229,6 +229,7 @@
                     </div>
                     <p class="admin-delivery__note">Días naturales. Solo afecta a nuevas estimaciones.</p>
                     <p class="admin-delivery__message" id="admin-delivery-message" role="status" aria-live="polite">{{ delivery_error or '' }}</p>
+                    {% if delivery_warning %}<p class="text-warning" role="alert">{{ delivery_warning }}</p>{% endif %}
                 </div>
                 <div class="admin-delivery__calendar">
                     <div class="admin-delivery__calendar-head">

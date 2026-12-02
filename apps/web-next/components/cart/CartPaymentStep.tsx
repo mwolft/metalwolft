@@ -6,7 +6,9 @@ import { PayPalMessages, PayPalScriptProvider } from "@paypal/react-paypal-js";
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { clearSession, getToken } from "@/lib/auth-client";
-import { getCart, isSessionError } from "@/lib/cart-client";
+import { CartClientError, getCart, getCartDeliveryEstimate, isSessionError } from "@/lib/cart-client";
+import { DeliveryEstimate } from "@/components/product/DeliveryEstimate";
+import type { DeliveryEstimate as DeliveryEstimateData } from "@/lib/delivery-estimate";
 import {
   getCheckoutQuote,
   isCheckoutSessionError,
@@ -53,7 +55,7 @@ function isApiSessionError(error: unknown) {
   return isSessionError(error) || isCheckoutSessionError(error);
 }
 
-export function CartPaymentStep({ deliveryEstimate }: { deliveryEstimate?: ReactNode }) {
+export function CartPaymentStep({ deliveryEstimate }: { deliveryEstimate?: DeliveryEstimateData | null }) {
   const router = useRouter();
   const [status, setStatus] = useState<PaymentStatus>("loading");
   const [quote, setQuote] = useState<CheckoutQuote | null>(null);
@@ -61,6 +63,7 @@ export function CartPaymentStep({ deliveryEstimate }: { deliveryEstimate?: React
   const [discountCode, setDiscountCode] = useState<string | null>(null);
   const [discountNotice, setDiscountNotice] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const [paymentEstimate, setPaymentEstimate] = useState<DeliveryEstimateData | null>(deliveryEstimate || null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("card");
   const isMobilePayPalFinancing = useMobilePayPalFinancing();
 
@@ -114,7 +117,16 @@ export function CartPaymentStep({ deliveryEstimate }: { deliveryEstimate?: React
       }
 
       const storedDiscountCode = loadStoredCheckoutDiscountCode();
-      const nextQuote = await getCheckoutQuote(token, { discountCode: storedDiscountCode });
+      const [nextQuote, freshEstimate] = await Promise.all([
+        getCheckoutQuote(token, { discountCode: storedDiscountCode }),
+        getCartDeliveryEstimate(token)
+      ]);
+      if (!freshEstimate) {
+        setErrorMessage("No hay una previsión de entrega disponible. Conservamos tu carrito; inténtalo de nuevo.");
+        setStatus("error");
+        return;
+      }
+      setPaymentEstimate(freshEstimate);
       setCustomerDetails(validation.details);
       updateCheckoutQuote(nextQuote, storedDiscountCode);
       setStatus("ready");
@@ -125,7 +137,8 @@ export function CartPaymentStep({ deliveryEstimate }: { deliveryEstimate?: React
       }
 
       setQuote(null);
-      setErrorMessage("No se pudo preparar el pago. Inténtalo de nuevo.");
+      setErrorMessage(error instanceof CartClientError && error.status === 503
+        ? error.message : "No se pudo preparar el pago. Inténtalo de nuevo.");
       setStatus("error");
     }
   }
@@ -255,6 +268,8 @@ export function CartPaymentStep({ deliveryEstimate }: { deliveryEstimate?: React
           initialQuote={quote}
           onQuoteUpdated={updateCheckoutQuote}
           onSessionExpired={redirectToLogin}
+          deliveryEstimate={paymentEstimate}
+          onDeliveryEstimateUpdated={setPaymentEstimate}
         />
       ) : null}
 
@@ -271,6 +286,8 @@ export function CartPaymentStep({ deliveryEstimate }: { deliveryEstimate?: React
           initialQuote={quote}
           onQuoteUpdated={updateCheckoutQuote}
           onSessionExpired={redirectToLogin}
+          deliveryEstimate={paymentEstimate}
+          onDeliveryEstimateUpdated={setPaymentEstimate}
         />
       ) : null}
     </>
@@ -315,7 +332,7 @@ export function CartPaymentStep({ deliveryEstimate }: { deliveryEstimate?: React
           </div>
 
           <CheckoutPaymentSummary customerDetails={customerDetails} quote={quote} />
-          {deliveryEstimate}
+          <DeliveryEstimate estimate={paymentEstimate} variant="compact" />
         </div>
       </aside>
     </section>

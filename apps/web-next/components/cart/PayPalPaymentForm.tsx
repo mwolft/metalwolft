@@ -13,6 +13,8 @@ import {
   type CheckoutQuote
 } from "@/lib/checkout-client";
 import { buildCustomerData, type CheckoutCustomerDetails } from "@/lib/checkout-details";
+import type { DeliveryEstimate } from "@/lib/delivery-estimate";
+import { sameDeliveryEstimate } from "@/lib/checkout-delivery-estimate";
 
 type PayPalPaymentFormProps = {
   customerDetails: CheckoutCustomerDetails;
@@ -20,6 +22,8 @@ type PayPalPaymentFormProps = {
   initialQuote: CheckoutQuote;
   onQuoteUpdated: (quote: CheckoutQuote) => void;
   onSessionExpired: () => void;
+  deliveryEstimate: DeliveryEstimate | null;
+  onDeliveryEstimateUpdated: (estimate: DeliveryEstimate) => void;
 };
 
 type Feedback = {
@@ -75,7 +79,9 @@ export function PayPalPaymentForm({
   discountCode,
   initialQuote,
   onQuoteUpdated,
-  onSessionExpired
+  onSessionExpired,
+  deliveryEstimate,
+  onDeliveryEstimateUpdated
 }: PayPalPaymentFormProps) {
   const router = useRouter();
   const [quote, setQuote] = useState(initialQuote);
@@ -142,6 +148,19 @@ export function PayPalPaymentForm({
         throw new Error("QUOTE_CHANGED");
       }
 
+      if (!sameDeliveryEstimate(deliveryEstimate, paypalOrder.delivery_estimate)) {
+        if (paypalOrder.delivery_estimate) {
+          onDeliveryEstimateUpdated(paypalOrder.delivery_estimate);
+        }
+        setCheckoutToken(paypalOrder.public_checkout_token || null);
+        setFeedback({
+          type: "info",
+          message: "La previsión de entrega ha cambiado. Revisa la fecha estimada y vuelve a pulsar PayPal."
+        });
+        suppressNextSdkError.current = true;
+        throw new Error("DELIVERY_ESTIMATE_CHANGED");
+      }
+
       if (!paypalOrder.provider_order_id) {
         throw new CheckoutClientError("No se pudo crear la orden de PayPal.", 0);
       }
@@ -159,6 +178,8 @@ export function PayPalPaymentForm({
           message:
             error.status === 0
               ? "No se pudo conectar con la API. Inténtalo de nuevo."
+              : error.status === 503
+              ? error.message
               : "No se pudo preparar PayPal. Inténtalo de nuevo."
         });
       }

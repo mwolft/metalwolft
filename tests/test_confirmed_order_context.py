@@ -3,7 +3,7 @@ import sys
 import unittest
 import importlib.util
 from copy import deepcopy
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
@@ -231,6 +231,32 @@ class ConfirmedOrderContextTest(unittest.TestCase):
             self.assertIsNotNone(context.confirmed_at)
             self.assertEqual(checkout_session.order_id, order.id)
             self.assertEqual(checkout_session.status, "order_created")
+
+    def assert_delivery_snapshot(self, provider):
+        with self.app.app_context(), patch("api.routes.send_order_confirmation_email"):
+            session, _, _ = self.paid_checkout_session(
+                provider=provider, payment_reference=f"delivery_{provider}",
+            )
+            session.delivery_estimate_snapshot = {
+                "start_date": "2026-12-10", "end_date": "2026-12-15",
+                "automatic_delivery_at": "2026-12-15", "is_active": True,
+            }
+            db.session.commit()
+            order, created = self.finalize(session)
+            self.assertTrue(created)
+            self.assertEqual(order.original_delivery_start_at, date(2026, 12, 10))
+            self.assertEqual(order.original_delivery_end_at, date(2026, 12, 15))
+            self.assertEqual(order.automatic_delivery_at, date(2026, 12, 15))
+            self.assertEqual(order.estimated_delivery_at, date(2026, 12, 15))
+            same_order, created_again = self.finalize(session)
+            self.assertFalse(created_again)
+            self.assertEqual(same_order.id, order.id)
+
+    def test_stripe_delivery_snapshot_is_persisted_once(self):
+        self.assert_delivery_snapshot("stripe")
+
+    def test_paypal_delivery_snapshot_is_persisted_once(self):
+        self.assert_delivery_snapshot("paypal")
 
     def test_web_finalizer_recovers_the_persisted_checkout_customer_snapshot(self):
         with self.app.app_context(), patch("api.routes.send_order_confirmation_email"):

@@ -12,6 +12,8 @@ import {
   type CheckoutQuote
 } from "@/lib/checkout-client";
 import { buildCustomerData, type CheckoutCustomerDetails } from "@/lib/checkout-details";
+import type { DeliveryEstimate } from "@/lib/delivery-estimate";
+import { sameDeliveryEstimate } from "@/lib/checkout-delivery-estimate";
 
 type StripePaymentFormProps = {
   customerDetails: CheckoutCustomerDetails;
@@ -19,6 +21,8 @@ type StripePaymentFormProps = {
   initialQuote: CheckoutQuote;
   onQuoteUpdated: (quote: CheckoutQuote) => void;
   onSessionExpired: () => void;
+  deliveryEstimate: DeliveryEstimate | null;
+  onDeliveryEstimateUpdated: (estimate: DeliveryEstimate) => void;
 };
 
 function formatCurrency(value: number) {
@@ -84,7 +88,9 @@ export function StripePaymentForm({
   discountCode,
   initialQuote,
   onQuoteUpdated,
-  onSessionExpired
+  onSessionExpired,
+  deliveryEstimate,
+  onDeliveryEstimateUpdated
 }: StripePaymentFormProps) {
   const router = useRouter();
   const stripe = useStripe();
@@ -202,6 +208,18 @@ export function StripePaymentForm({
         return;
       }
 
+      if (paymentIntentResponse.paymentIntent.status !== "succeeded" &&
+          !sameDeliveryEstimate(deliveryEstimate, paymentIntentResponse.delivery_estimate)) {
+        if (paymentIntentResponse.delivery_estimate) {
+          onDeliveryEstimateUpdated(paymentIntentResponse.delivery_estimate);
+        }
+        setFeedback({
+          type: "info",
+          message: "La previsión de entrega ha cambiado. Revisa la fecha estimada y vuelve a pulsar pagar."
+        });
+        return;
+      }
+
       if (!paymentIntentResponse.clientSecret || !nextPaymentIntentId) {
         setFeedback({
           type: "error",
@@ -257,6 +275,8 @@ export function StripePaymentForm({
         message:
           error instanceof CheckoutClientError && error.status === 0
             ? "No se pudo conectar con la API. Inténtalo de nuevo."
+            : error instanceof CheckoutClientError && error.status === 503
+            ? error.message
             : "No hemos podido procesar el pago. Inténtalo de nuevo."
       });
     } finally {

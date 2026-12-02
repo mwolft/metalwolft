@@ -17,6 +17,13 @@ const validEstimate = {
   is_active: true
 };
 
+assert.deepEqual(parseDeliveryEstimate({
+  ...validEstimate, automatic_delivery_at: "2027-01-04"
+}), { ...validEstimate, automatic_delivery_at: "2027-01-04" });
+assert.equal(parseDeliveryEstimate({
+  ...validEstimate, automatic_delivery_at: "2027-01-06"
+}), null);
+
 {
   let capturedUrl = "";
   let capturedInit;
@@ -210,11 +217,12 @@ assert.match(sources.cartFlow, /getCartDeliveryEstimate/);
 assert.match(sources.cartFlow, /subscribeToCartSnapshotChanges/);
 assert.match(sources.cartFlow, /<DeliveryEstimate estimate=\{contextualEstimate\} variant="compact" \/>/);
 assert.match(sources.cartFlow, /<CartView deliveryEstimate=\{contextualDeliveryEstimate\} \/>/);
-assert.match(sources.cartFlow, /<CartPaymentStep deliveryEstimate=\{contextualDeliveryEstimate\} \/>/);
+assert.match(sources.cartFlow, /<CartPaymentStep deliveryEstimate=\{contextualEstimate\} \/>/);
 assert.match(sources.cartFlow, /<CartDetailsStep deliveryEstimate=\{contextualDeliveryEstimate\} \/>/);
 assert.match(sources.cartView, /\{deliveryEstimate\}/);
 assert.match(sources.details, /<CheckoutTotals quote=\{quote\} \/>\s*\{deliveryEstimate\}/);
-assert.match(sources.payment, /\{deliveryEstimate\}/);
+assert.match(sources.payment, /getCartDeliveryEstimate/);
+assert.match(sources.payment, /<DeliveryEstimate estimate=\{paymentEstimate\} variant="compact" \/>/);
 assert.match(sources.cartClient, /"\/api\/cart\/delivery-estimate"/);
 assert.match(sources.cartClient, /cache:\s*"no-store"/);
 

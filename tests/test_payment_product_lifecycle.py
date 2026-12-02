@@ -97,6 +97,7 @@ def checkout_session(**overrides):
         "total_amount": 121.0,
         "order_id": None,
         "customer_snapshot": {},
+        "delivery_estimate_snapshot": None,
     }
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -113,6 +114,12 @@ class PaymentProductLifecycleEndpointTest(unittest.TestCase):
         self.current_user = {"user_id": 7, "email": "buyer@example.test"}
         self.db_session = MagicMock()
         self.fake_db = SimpleNamespace(session=self.db_session)
+        delivery_patch = patch.object(routes, 'prepare_checkout_delivery', return_value={
+            'start_date': '2026-12-10', 'end_date': '2026-12-15',
+            'automatic_delivery_at': '2026-12-14', 'is_active': True,
+        })
+        delivery_patch.start()
+        self.addCleanup(delivery_patch.stop)
 
     def call_endpoint(self, endpoint, payload):
         with self.app.test_request_context(json=payload):
@@ -221,6 +228,20 @@ class PaymentProductLifecycleEndpointTest(unittest.TestCase):
         payment_intent.create.assert_called_once()
         payment_intent.modify.assert_not_called()
 
+    def test_missing_delivery_calendar_blocks_new_stripe_intent_before_provider(self):
+        provider = SimpleNamespace(create=MagicMock(), modify=MagicMock())
+        with patch.dict(sys.modules, {'stripe': SimpleNamespace(PaymentIntent=provider, api_key=None)}), \
+             patch.object(routes, 'db', self.fake_db), \
+             patch.object(routes, '_build_checkout_quote_from_request', return_value=checkout_quote()), \
+             patch.object(routes, 'prepare_checkout_delivery', side_effect=routes.DeliveryCalendarUnavailable('missing')):
+            response, status = self.call_endpoint(routes.create_payment_intent, {
+                'payment_method_id': 'pm_test', **customer_payload(),
+            })
+        self.assertEqual(status, 503)
+        self.assertIn('carrito', response.get_json()['error'])
+        provider.create.assert_not_called()
+        provider.modify.assert_not_called()
+
     def test_unavailable_product_prevents_stripe_provider_call(self):
         self.assert_rejected_before_stripe(
             ProductNotAvailableForSaleError(
@@ -268,6 +289,17 @@ class PaymentProductLifecycleEndpointTest(unittest.TestCase):
             "X1234567L",
         )
         provider_request.assert_called_once()
+
+    def test_missing_delivery_calendar_blocks_new_paypal_order_before_provider(self):
+        provider_request = MagicMock()
+        with patch.object(routes, 'db', self.fake_db), \
+             patch.object(routes, '_build_checkout_quote_from_request', return_value=checkout_quote()), \
+             patch.object(routes, 'prepare_checkout_delivery', side_effect=routes.DeliveryCalendarUnavailable('missing')), \
+             patch.object(routes, '_paypal_request', provider_request):
+            response, status = self.call_endpoint(routes.create_paypal_order, customer_payload())
+        self.assertEqual(status, 503)
+        self.assertIn('carrito', response.get_json()['error'])
+        provider_request.assert_not_called()
 
     def test_unavailable_product_prevents_paypal_provider_call(self):
         self.assert_rejected_before_paypal(
