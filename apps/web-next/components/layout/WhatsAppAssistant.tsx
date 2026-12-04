@@ -326,7 +326,13 @@ export function WhatsAppAssistant() {
         </div>
         <div className="mw-wa-panel__footer"><a className="mw-wa-submit" href={buildAssistantWhatsAppUrl(contactLinks.whatsapp, message || "Hola, tengo una consulta para MetalWolft.")} target="_blank" rel="noopener noreferrer"><WhatsAppIcon />Continuar en WhatsApp</a><p>Lunes a viernes · 08:00–19:00</p></div>
       </div>}
-      {!open && invitation && route.enabled && <div className={`mw-wa-invitation${invitation === "leaving" ? " is-leaving" : ""}`} role="status"><button className="mw-wa-invitation__open" type="button" onClick={openFromInvitation}><strong>{route.invitation}</strong><span>Habla con tu fabricante</span></button><button className="mw-wa-invitation__close" type="button" aria-label="Cerrar invitación" onClick={dismissInvitation}>×</button></div>}
+      {!open && invitation && route.enabled && <div className={`mw-wa-invitation${invitation === "leaving" ? " is-leaving" : ""}`} role="status">
+        <button className="mw-wa-invitation__open" type="button" onClick={openFromInvitation}>
+          <Image className="mw-wa-invitation__avatar" src={whatsappAvatarDataUrl} alt="" width={42} height={42} loading="eager" unoptimized />
+          <span className="mw-wa-invitation__copy"><strong>{route.invitation}</strong><span>Habla con tu fabricante</span></span>
+        </button>
+        <button className="mw-wa-invitation__close" type="button" aria-label="Cerrar invitación" onClick={dismissInvitation}>×</button>
+      </div>}
       <button ref={bubbleRef} type="button" className="mw-wa-bubble" aria-label={open ? "Cerrar asistencia por WhatsApp" : "Abrir asistencia por WhatsApp"} aria-expanded={open} onClick={() => open ? closePanel() : showPanel()}><WhatsAppIcon /></button>
     </aside>
   );

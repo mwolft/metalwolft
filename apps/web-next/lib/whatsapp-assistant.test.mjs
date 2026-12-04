@@ -80,6 +80,16 @@ test("avatar uses the original WebP inline and decodes before the panel opens", 
   assert.match(source, /<Image className="mw-wa-avatar" src=\{whatsappAvatarDataUrl\}[^>]*loading="eager" unoptimized/);
 });
 
+test("contextual invitation reuses the inline avatar without crowding its copy", async () => {
+  const source = await readFile(new URL("../components/layout/WhatsAppAssistant.tsx", import.meta.url), "utf8");
+  const styles = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(source, /<Image className="mw-wa-invitation__avatar" src=\{whatsappAvatarDataUrl\} alt="" width=\{42\} height=\{42\} loading="eager" unoptimized/);
+  assert.match(source, /mw-wa-invitation__copy"><strong>\{route\.invitation\}<\/strong><span>Habla con tu fabricante<\/span>/);
+  assert.match(styles, /\.mw-wa-invitation__open \{ display: flex; flex: 1; align-items: center;[^}]*min-width: 0/);
+  assert.match(styles, /\.mw-wa-invitation__avatar \{ flex: none; width: 2\.625rem; height: 2\.625rem; border-radius: 50%/);
+  assert.match(styles, /\.mw-wa-invitation__copy \{ min-width: 0; \}/);
+});
+
 test("mobile content swipe closes only for an intentional vertical gesture", async () => {
   assert.equal(ASSISTANT_SWIPE_CLOSE_THRESHOLD_PX, 72);
   for (const delta of [-71, -1, 0, 1, 71]) assert.equal(shouldCloseAssistantSwipe(0, delta), false);
