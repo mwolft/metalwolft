@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 
 import bcrypt
+from flask import g
 from sqlalchemy import text, update
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -46,7 +47,10 @@ def register_credential_revocation(jwt_manager):
             return True
         try:
             user = db.session.get(Users, identity)
-            return user is None or user.is_active is False or user.credential_version != version
+            if user is None or user.is_active is False or user.credential_version != version:
+                return True
+            g.authenticated_user = user
+            return False
         except SQLAlchemyError:
             db.session.rollback()
             return True
