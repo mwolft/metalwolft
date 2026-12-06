@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from flask_jwt_extended import create_access_token, get_jwt, get_jwt_identity
+from flask import g
+from flask_jwt_extended import create_access_token, get_jwt_identity
+
+from api.models import Users, db
 
 
 def create_user_access_token(user, *, expires_delta=None) -> str:
@@ -24,19 +27,16 @@ def get_current_user_context() -> dict[str, Any] | None:
     if identity is None:
         return None
 
-    claims = get_jwt() or {}
-
-    if isinstance(identity, dict):
-        return {
-            "user_id": _normalize_user_id(identity.get("user_id")),
-            "email": identity.get("email") or claims.get("email"),
-            "is_admin": _normalize_is_admin(identity.get("is_admin", claims.get("is_admin", False))),
-        }
-
+    user_id = _normalize_user_id(identity.get("user_id") if isinstance(identity, dict) else identity)
+    user = getattr(g, "authenticated_user", None)
+    if user is None or user.id != user_id:
+        user = db.session.get(Users, user_id) if type(user_id) is int else None
+    if user is None or user.is_active is False:
+        return None
     return {
-        "user_id": _normalize_user_id(identity),
-        "email": claims.get("email"),
-        "is_admin": _normalize_is_admin(claims.get("is_admin", False)),
+        "user_id": user.id,
+        "email": user.email,
+        "is_admin": user.is_admin is True,
     }
 
 
@@ -44,9 +44,3 @@ def _normalize_user_id(value: Any) -> Any:
     if isinstance(value, str) and value.isdigit():
         return int(value)
     return value
-
-
-def _normalize_is_admin(value: Any) -> bool:
-    if isinstance(value, str):
-        return value.strip().lower() in {"1", "true", "t", "yes", "y"}
-    return bool(value)
