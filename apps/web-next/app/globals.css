@@ -6911,3 +6911,20 @@ a.mw-product-version-nav__option:focus-visible {
     width: 100%;
   }
 }
+.mw-cart-price-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid #e6d9ce;
+  border-radius: 10px;
+  background: #fffaf5;
+  color: #493d35;
+}
+
+.mw-cart-price-notice p { margin: 0; }
+.mw-cart-price-notice button { border: 0; background: none; color: var(--mw-accent-dark); font-weight: 700; cursor: pointer; }
+.mw-cart-price-notice button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.mw-cart-price-change { display: block; color: #786960; font-size: 0.78rem; }

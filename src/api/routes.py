@@ -79,6 +79,8 @@ from api.product_lifecycle import (
     resolve_publicly_accessible_product_by_slugs,
 )
 from api.checkout_cart_cleanup import cleanup_cart_lines_from_checkout_quote
+from api.cart_price_service import cart_price_projection, acknowledge_cart_prices
+from api.cart_reminder_service import _current_cart_line_total
 from api.delivery_estimate_service import (
     DeliveryCalendarUnavailable, active_delivery_config, estimate_with_calendar,
 )
@@ -540,7 +542,7 @@ def _build_cart_reminder_product_sections(cart_items, frontend_base_url):
         color = _format_cart_color_label(item.color)
         screws = format_screw_configuration(item.screw_length_mm, item.screw_supplement) or "Sin definir"
         quantity = int(item.quantity or 1)
-        line_total = float(item.precio_total or 0.0) * quantity
+        line_total = float(_current_cart_line_total(item))
         product_image_url = _resolve_cart_product_image_url(item, frontend_base_url)
         safe_product_name = escape(product_name)
         safe_measures = escape(measures)
@@ -604,7 +606,7 @@ def _build_cart_reminder_email_payload(user, cart_items, cart_url):
         color = _format_cart_color_label(item.color)
         screws = format_screw_configuration(item.screw_length_mm, item.screw_supplement) or "Sin definir"
         quantity = int(item.quantity or 1)
-        line_total = float(item.precio_total or 0.0) * quantity
+        line_total = float(_current_cart_line_total(item))
         product_image_url = _resolve_cart_product_image_url(item, frontend_base_url)
         safe_product_name = escape(product_name)
         safe_measures = escape(measures)
@@ -6109,8 +6111,9 @@ def handle_cart():
     if request.method == 'GET':
         # Obtener los productos en el carrito del usuario actual
         try:
-            cart_items = Cart.query.filter_by(usuario_id=current_user['user_id']).all()
-            products = [item.serialize() for item in cart_items]  # Ahora devuelve la información completa del producto
+            cart_items = (Cart.query.filter_by(usuario_id=current_user['user_id'])
+                          .options(joinedload(Cart.product).joinedload(Products.categoria)).all())
+            products = cart_price_projection(cart_items)
 
             response = jsonify(products)
             response.headers['Access-Control-Allow-Origin'] = '*'
@@ -6178,7 +6181,7 @@ def handle_cart():
                 usuario_id=current_user['user_id']
             ).all()
 
-            updated_cart = [item.serialize() for item in updated_cart_items]
+            updated_cart = cart_price_projection(updated_cart_items)
 
             return jsonify(updated_cart), 201
 
@@ -6189,6 +6192,28 @@ def handle_cart():
             db.session.rollback()
             logger.exception("Error adding product %s to cart for user %s", product_id, current_user.get('user_id'))
             return jsonify({"message": "Internal server error"}), 500
+
+
+@api.route('/cart/acknowledge-prices', methods=['POST'])
+@jwt_required()
+def acknowledge_cart_price_changes():
+    current_user = get_jwt_identity()
+    data = request.get_json(silent=True) or {}
+    try:
+        confirmed, items = acknowledge_cart_prices(
+            db.session, Cart, current_user['user_id'], data.get('lines')
+        )
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({'message': str(exc)}), 400
+    except Exception:
+        db.session.rollback()
+        logger.exception('Error confirming cart prices for user %s', current_user['user_id'])
+        return jsonify({'message': 'Internal server error'}), 500
+    if not confirmed:
+        db.session.rollback()
+        return jsonify({'message': 'El carrito o las tarifas han cambiado. Revisa los precios actuales.', 'items': items}), 409
+    return jsonify(items), 200
 
 
 @api.route('/cart/<int:product_id>', methods=['PUT'])
@@ -6255,7 +6280,7 @@ def update_cart_item(product_id):
         db.session.commit()
 
         updated_cart_items = Cart.query.filter_by(usuario_id=current_user['user_id']).all()
-        updated_cart = [item.serialize() for item in updated_cart_items]
+        updated_cart = cart_price_projection(updated_cart_items)
 
         response = jsonify(updated_cart)
         response.headers['Access-Control-Allow-Origin'] = '*'
@@ -6298,7 +6323,7 @@ def remove_from_cart(product_id):
         db.session.commit()
         # Obtener el carrito actualizado
         updated_cart_items = Cart.query.filter_by(usuario_id=current_user['user_id']).all()
-        updated_cart = [item.serialize() for item in updated_cart_items]
+        updated_cart = cart_price_projection(updated_cart_items)
         return jsonify({"message": "Producto eliminado del carrito", "updated_cart": updated_cart}), 200
     except Exception:
         db.session.rollback()
