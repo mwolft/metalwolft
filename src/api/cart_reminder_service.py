@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from sqlalchemy.orm import joinedload
 
 from api.models import Cart, Orders
+from api.checkout_service import build_product_configuration_quote
 from api.transactional_email_renderer import (
     OrderEmailLine,
     TransactionalEmailRenderError,
@@ -33,6 +35,7 @@ def get_cart_reminder_eligibility(*, db_session, user):
     cart_items = tuple(
         db_session.query(Cart)
         .filter_by(usuario_id=user.id)
+        .options(joinedload(Cart.product))
         .order_by(Cart.added_at.desc(), Cart.id.desc())
         .all()
     )
@@ -84,13 +87,14 @@ def send_manual_cart_reminder(*, db_session, user, cart_url, logger, send_email_
         send_email_func = send_email
 
     try:
+        quoted = tuple((item, _current_cart_line_total(item)) for item in eligibility.cart_items)
         rendered_email = render_cart_reminder_email(
             customer_firstname=getattr(user, "firstname", None),
-            lines=tuple(_build_cart_line(item) for item in eligibility.cart_items),
-            subtotal=_cart_subtotal(eligibility.cart_items),
+            lines=tuple(_build_cart_line(item, total) for item, total in quoted),
+            subtotal=sum((total for _, total in quoted), Decimal("0.00")),
             cart_url=cart_url,
         )
-    except TransactionalEmailRenderError as exc:
+    except (TransactionalEmailRenderError, ValueError, TypeError, OverflowError) as exc:
         raise CartReminderIneligibleError("El carrito no contiene datos v\u00e1lidos para el recordatorio.") from exc
 
     if not send_email_func(
@@ -109,7 +113,18 @@ def send_manual_cart_reminder(*, db_session, user, cart_url, logger, send_email_
     return eligibility
 
 
-def _build_cart_line(item):
+def _current_cart_line_total(item):
+    product = getattr(item, "product", None)
+    if product is None:
+        raise CartReminderIneligibleError("El carrito contiene un producto no disponible.")
+    quote = build_product_configuration_quote(
+        product, item.alto, item.ancho, item.anclaje, item.color,
+        getattr(item, "screw_option", None), item.quantity,
+    )
+    return _money(quote["subtotal"], "precio vigente")
+
+
+def _build_cart_line(item, total):
     product = getattr(item, "product", None)
     product_name = getattr(product, "nombre", None) or f"Producto {item.producto_id}"
     screw_configuration = format_screw_configuration(
@@ -123,19 +138,10 @@ def _build_cart_line(item):
         anchorage=_humanize_anchorage(getattr(item, "anclaje", None)),
         color=_humanize_color(getattr(item, "color", None)),
         screw_configuration=screw_configuration,
-        line_total=_cart_line_total(item),
+        line_total=total,
         image_url=_product_image_url(product),
         total_label="Total",
     )
-
-
-def _cart_subtotal(cart_items):
-    return sum((_cart_line_total(item) for item in cart_items), Decimal("0.00"))
-
-
-def _cart_line_total(item):
-    unit_amount = _money(getattr(item, "precio_total", None), "precio_total")
-    return unit_amount * _positive_quantity(getattr(item, "quantity", None))
 
 
 def _positive_quantity(value):

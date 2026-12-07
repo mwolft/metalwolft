@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { clearSession, getToken } from "@/lib/auth-client";
 import {
   type CartItem,
+  acknowledgeCartPrices,
   CartClientError,
   clearCart,
   deleteCartItem,
@@ -127,12 +128,13 @@ export function CartView({ deliveryEstimate }: { deliveryEstimate?: ReactNode })
   const [isDownloadingBudget, setIsDownloadingBudget] = useState(false);
   const checkoutQuoteRequestVersion = useRef(0);
   const isBusy = pendingAction !== null;
-  const hasUnavailableItems = items.some((item) => !isAvailableForSale(item));
+  const hasUnavailableItems = items.some((item) => !isAvailableForSale(item) || item.current_unit_price === null || Boolean(item.price_error));
+  const changedItems = items.filter((item) => item.price_difference !== null && item.price_difference !== undefined && Math.abs(item.price_difference) >= 0.01);
 
   const subtotal = useMemo(
     () =>
       items.reduce(
-        (total, item) => total + Number(item.precio_total || 0) * Number(item.quantity || 1),
+        (total, item) => total + Number(item.current_unit_price === undefined ? item.precio_total : item.current_unit_price ?? 0) * Number(item.quantity || 1),
         0
       ),
     [items]
@@ -261,6 +263,37 @@ export function CartView({ deliveryEstimate }: { deliveryEstimate?: ReactNode })
       setFeedback({ type: "success", message: "Cantidad actualizada." });
     } catch (error) {
       handleCartError(error);
+    } finally {
+      setPendingAction(null);
+    }
+  }
+
+  async function acknowledgePrices() {
+    if (isBusy || changedItems.length === 0) return;
+    const token = getToken();
+    if (!token) {
+      redirectToLogin();
+      return;
+    }
+    setPendingAction("prices");
+    setFeedback(null);
+    try {
+      const updated = await acknowledgeCartPrices(token, items);
+      setItems(updated);
+      refreshCheckoutQuote(token);
+    } catch (error) {
+      if (error instanceof CartClientError && error.status === 409) {
+        try {
+          const fresh = error.items ?? await getCart(token);
+          setItems(fresh);
+          refreshCheckoutQuote(token);
+          setFeedback({ type: "error", message: "El carrito o las tarifas han cambiado. Revisa los precios actuales." });
+        } catch (refreshError) {
+          handleCartError(refreshError);
+        }
+      } else {
+        handleCartError(error);
+      }
     } finally {
       setPendingAction(null);
     }
@@ -444,13 +477,20 @@ export function CartView({ deliveryEstimate }: { deliveryEstimate?: ReactNode })
           </p>
         ) : null}
 
+        {changedItems.length > 0 ? (
+          <div className="mw-cart-price-notice" role="status">
+            <p>Los precios de {changedItems.length === 1 ? "una reja han cambiado" : "algunas rejas han cambiado"}. Mostramos los importes vigentes.</p>
+            <button type="button" disabled={isBusy} onClick={acknowledgePrices}>Entendido</button>
+          </div>
+        ) : null}
+
         {items.map((item) => {
           const key = cartLineKey(item);
           const href = productHref(item);
           const designPreviewLink = designPreviewHref(item);
           const designPreviewDimensions = formatDesignPreviewDimensions(item);
           const quantity = Number(item.quantity || 1);
-          const lineTotal = Number(item.precio_total || 0) * quantity;
+          const lineTotal = Number(item.current_unit_price === undefined ? item.precio_total : item.current_unit_price ?? 0) * quantity;
           const availableForSale = isAvailableForSale(item);
           const colorVisual = getColorVisual(item.color ?? "");
           const screwLength = Number(item.screw_length_mm);
@@ -480,10 +520,14 @@ export function CartView({ deliveryEstimate }: { deliveryEstimate?: ReactNode })
                         {PRODUCT_UNAVAILABLE_MESSAGE}
                       </p>
                     ) : null}
+                    {item.price_error ? <p className="mw-alert" role="alert">No podemos cotizar esta configuración. Revísala antes de comprar.</p> : null}
                   </div>
                   <div className="mw-cart-line__prices">
-                    <span>{formatCurrency(Number(item.precio_total || 0))} / unidad</span>
-                    <strong>{formatCurrency(lineTotal)}</strong>
+                    <span>{item.current_unit_price === null ? "Precio no disponible" : `${formatCurrency(item.current_unit_price ?? item.precio_total)} / unidad`}</span>
+                    {item.current_unit_price !== null ? <strong>{formatCurrency(lineTotal)}</strong> : null}
+                    {item.price_difference !== null && item.price_difference !== undefined && Math.abs(item.price_difference) >= 0.01 ? (
+                      <small className="mw-cart-price-change">Antes: {formatCurrency(item.stored_unit_price ?? item.precio_total)} · Ahora: {formatCurrency(item.current_unit_price ?? 0)}</small>
+                    ) : null}
                   </div>
                 </div>
 
@@ -613,7 +657,7 @@ export function CartView({ deliveryEstimate }: { deliveryEstimate?: ReactNode })
         <div className="mw-checkout-totals" aria-live="polite">
           <div className="mw-checkout-total-row">
             <span>Subtotal</span>
-            <strong>{formatCurrency(subtotal)}</strong>
+            <strong>{hasUnavailableItems ? "Pendiente de revisión" : formatCurrency(subtotal)}</strong>
           </div>
           {checkoutQuote !== null ? (
             <>

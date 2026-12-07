@@ -17,6 +17,11 @@ export type CartItem = {
   screw_length_mm?: number | null;
   screw_supplement?: number | null;
   precio_total: number;
+  stored_unit_price?: number;
+  current_unit_price?: number | null;
+  price_difference?: number | null;
+  price_error?: string | null;
+  price_fingerprint?: string;
   quantity: number;
   added_at: string;
   available_for_sale: boolean;
@@ -41,11 +46,13 @@ const CLIENT_LOCAL_API_URL = "http://127.0.0.1:3001";
 
 export class CartClientError extends Error {
   status: number;
+  items?: CartItem[];
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, items?: CartItem[]) {
     super(message);
     this.name = "CartClientError";
     this.status = status;
+    this.items = items;
   }
 }
 
@@ -124,6 +131,10 @@ function hasMessage(payload: unknown): payload is { message: string } {
   );
 }
 
+function hasCartItems(payload: unknown): payload is { items: CartItem[] } {
+  return typeof payload === "object" && payload !== null && "items" in payload && Array.isArray(payload.items);
+}
+
 async function requestCart<T>(token: string, path: string, init: RequestInit = {}) {
   const response = await fetch(cartApiUrl(path), {
     ...init,
@@ -140,7 +151,7 @@ async function requestCart<T>(token: string, path: string, init: RequestInit = {
 
   if (!response.ok) {
     const message = hasMessage(payload) ? payload.message : "No se pudo actualizar el carrito.";
-    throw new CartClientError(message, response.status);
+    throw new CartClientError(message, response.status, hasCartItems(payload) ? payload.items : undefined);
   }
 
   return payload as T;
@@ -156,6 +167,17 @@ export async function getCart(token: string, options: GetCartOptions = {}) {
     emitCartSnapshotChanged({ items, reason: "sync" });
   }
   return items;
+}
+
+export async function acknowledgeCartPrices(token: string, items: readonly CartItem[]) {
+  const updated = await requestCart<CartItem[]>(token, "/api/cart/acknowledge-prices", {
+    method: "POST",
+    body: JSON.stringify({
+      lines: items.map((item) => ({ id: item.id, fingerprint: item.price_fingerprint }))
+    })
+  });
+  emitCartSnapshotChanged({ items: updated, reason: "mutation" });
+  return updated;
 }
 
 export async function getCartDeliveryEstimate(token: string): Promise<DeliveryEstimate | null> {
