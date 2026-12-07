@@ -479,7 +479,14 @@ export function CartView({ deliveryEstimate }: { deliveryEstimate?: ReactNode })
 
         {changedItems.length > 0 ? (
           <div className="mw-cart-price-notice" role="status">
-            <p>Los precios de {changedItems.length === 1 ? "una reja han cambiado" : "algunas rejas han cambiado"}. Mostramos los importes vigentes.</p>
+            <svg className="mw-cart-price-notice__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v5M12 8h.01" strokeLinecap="round" />
+            </svg>
+            <div className="mw-cart-price-notice__copy">
+              <strong>Hemos actualizado el precio de {changedItems.length === 1 ? "tu reja" : "tus rejas"}</strong>
+              <p>Tu carrito ya refleja el precio vigente</p>
+            </div>
             <button type="button" disabled={isBusy} onClick={acknowledgePrices}>Entendido</button>
           </div>
         ) : null}
@@ -523,11 +530,13 @@ export function CartView({ deliveryEstimate }: { deliveryEstimate?: ReactNode })
                     {item.price_error ? <p className="mw-alert" role="alert">No podemos cotizar esta configuración. Revísala antes de comprar.</p> : null}
                   </div>
                   <div className="mw-cart-line__prices">
-                    <span>{item.current_unit_price === null ? "Precio no disponible" : `${formatCurrency(item.current_unit_price ?? item.precio_total)} / unidad`}</span>
+                    <div className="mw-cart-line__unit-prices">
+                      {item.price_difference !== null && item.price_difference !== undefined && Math.abs(item.price_difference) >= 0.01 ? (
+                        <del className="mw-cart-price-previous">{formatCurrency(item.stored_unit_price ?? item.precio_total)} / unidad</del>
+                      ) : null}
+                      <span>{item.current_unit_price === null ? "Precio no disponible" : `${formatCurrency(item.current_unit_price ?? item.precio_total)} / unidad`}</span>
+                    </div>
                     {item.current_unit_price !== null ? <strong>{formatCurrency(lineTotal)}</strong> : null}
-                    {item.price_difference !== null && item.price_difference !== undefined && Math.abs(item.price_difference) >= 0.01 ? (
-                      <small className="mw-cart-price-change">Antes: {formatCurrency(item.stored_unit_price ?? item.precio_total)} · Ahora: {formatCurrency(item.current_unit_price ?? 0)}</small>
-                    ) : null}
                   </div>
                 </div>
 
