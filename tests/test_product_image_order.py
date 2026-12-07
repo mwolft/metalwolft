@@ -16,7 +16,7 @@ if HAS_DEPS:
     from sqlalchemy import create_engine, text
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
-    from api.models import Categories, ProductImages, Products, db
+    from api.models import Categories, ProductImages, Products, Users, db
     from api.routes import api
     from api.product_image_order_service import (
         ProductImageOrderError, image_order_entries, replace_additional_images,
@@ -35,6 +35,7 @@ class ProductImageOrderTest(unittest.TestCase):
         self.app.register_blueprint(api, url_prefix="/api")
         self.context = self.app.app_context()
         self.context.push()
+        Users.__table__.create(bind=db.engine)
         Categories.__table__.create(bind=db.engine)
         Products.__table__.create(bind=db.engine)
         ProductImages.__table__.create(bind=db.engine)
@@ -51,6 +52,10 @@ class ProductImageOrderTest(unittest.TestCase):
             for name in ("a", "b", "c", "d")
         ])
         db.session.commit()
+        admin = Users(email="image-admin@example.test", is_active=True, is_admin=True)
+        db.session.add(admin)
+        db.session.commit()
+        self.admin_id = admin.id
         self.client = self.app.test_client()
 
     def tearDown(self):
@@ -58,6 +63,7 @@ class ProductImageOrderTest(unittest.TestCase):
         ProductImages.__table__.drop(bind=db.engine)
         Products.__table__.drop(bind=db.engine)
         Categories.__table__.drop(bind=db.engine)
+        Users.__table__.drop(bind=db.engine)
         self.context.pop()
 
     def product(self):
@@ -129,7 +135,7 @@ class ProductImageOrderTest(unittest.TestCase):
         entries = image_order_entries(self.product())
         save_product_image_order(db.session, self.product_id, [entry["key"] for entry in entries])
         before = {row.image_url: (row.id, row.position) for row in ProductImages.query.all()}
-        token = create_access_token(identity="1", additional_claims={"is_admin": True})
+        token = create_access_token(identity=str(self.admin_id), additional_claims={"is_admin": True})
         response = self.client.put(
             f"/api/products/{self.product_id}",
             json={"nombre": "Modelo editado", "images": [url for url in before if url != self.product().imagen]},
@@ -140,7 +146,7 @@ class ProductImageOrderTest(unittest.TestCase):
         self.assertEqual(before, after)
 
     def test_changing_primary_via_api_preserves_previous_photo(self):
-        token = create_access_token(identity="1", additional_claims={"is_admin": True})
+        token = create_access_token(identity=str(self.admin_id), additional_claims={"is_admin": True})
         response = self.client.put(
             f"/api/products/{self.product_id}",
             json={"imagen": "https://example.test/a.jpg", "images": ["https://example.test/b.jpg"]},
