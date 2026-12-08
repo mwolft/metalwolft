@@ -18,6 +18,7 @@ HELPER_NAMES = {
     "parse_boolean_env",
     "resolve_app_environment",
     "resolve_database_uri",
+    "resolve_signing_keys",
     "should_force_https",
 }
 CONTROLLED_ENV_KEYS = (
@@ -25,6 +26,8 @@ CONTROLLED_ENV_KEYS = (
     "DATABASE_URL",
     "FLASK_ENV",
     "FORCE_HTTPS",
+    "FLASK_APP_KEY",
+    "JWT_SECRET_KEY",
     "FLASK_DEBUG",
     "DEBUG",
     "CODESPACES",
@@ -72,6 +75,43 @@ def load_database_config_helpers():
 
 
 class AppDatabaseConfigTest(unittest.TestCase):
+    def test_production_signing_keys_are_required_and_distinct(self):
+        resolve = load_database_config_helpers()["resolve_signing_keys"]
+        flask_key = "Flask-" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789"
+        jwt_key = "Jwt-" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789"
+
+        with controlled_environment(APP_ENV="production"):
+            with self.assertRaisesRegex(RuntimeError, "FLASK_APP_KEY"):
+                resolve()
+        with controlled_environment(APP_ENV="production", FLASK_APP_KEY=flask_key):
+            with self.assertRaisesRegex(RuntimeError, "JWT_SECRET_KEY"):
+                resolve()
+        with controlled_environment(APP_ENV="production", FLASK_APP_KEY=flask_key,
+                                    JWT_SECRET_KEY=flask_key):
+            with self.assertRaisesRegex(RuntimeError, "must be distinct"):
+                resolve()
+        with controlled_environment(APP_ENV="production", FLASK_APP_KEY=flask_key,
+                                    JWT_SECRET_KEY=jwt_key):
+            self.assertEqual(resolve(), (flask_key, jwt_key))
+
+    def test_production_rejects_weak_and_padded_keys(self):
+        resolve = load_database_config_helpers()["resolve_signing_keys"]
+        good = "Jwt-" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789"
+        for bad in ("sample key", "any key works", "x" * 40, "short-key", " " + good):
+            with self.subTest(bad_key_length=len(bad)):
+                with controlled_environment(APP_ENV="production", FLASK_APP_KEY=bad,
+                                            JWT_SECRET_KEY=good):
+                    with self.assertRaisesRegex(RuntimeError, "FLASK_APP_KEY"):
+                        resolve()
+
+    def test_development_preserves_existing_optional_key_behavior(self):
+        resolve = load_database_config_helpers()["resolve_signing_keys"]
+        with controlled_environment(APP_ENV="development"):
+            self.assertEqual(resolve(), ("sample key", None))
+        with controlled_environment(APP_ENV="test", FLASK_APP_KEY="local-key",
+                                    JWT_SECRET_KEY="local-jwt"):
+            self.assertEqual(resolve(), ("local-key", "local-jwt"))
+
     def test_missing_app_env_fails(self):
         helpers = load_database_config_helpers()
 
