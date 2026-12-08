@@ -112,7 +112,26 @@ def resolve_database_uri(database_url=None, app_env=None):
     return LOCAL_SQLITE_DATABASE_URI
 
 
+def resolve_signing_keys(app_env=None, environ=None):
+    environment = resolve_app_environment(app_env)
+    config = os.environ if environ is None else environ
+    flask_key = config.get("FLASK_APP_KEY")
+    jwt_key = config.get("JWT_SECRET_KEY")
+    if environment != PRODUCTION_APP_ENV:
+        return flask_key if flask_key is not None else "sample key", jwt_key
+
+    for name, value in (("FLASK_APP_KEY", flask_key), ("JWT_SECRET_KEY", jwt_key)):
+        if (not isinstance(value, str) or len(value) < 32 or value != value.strip()
+                or len(set(value)) < 12
+                or value.casefold() in {"sample key", "any key works"}):
+            raise RuntimeError(f"{name} must be a distinct, strong production signing key.")
+    if flask_key == jwt_key:
+        raise RuntimeError("FLASK_APP_KEY and JWT_SECRET_KEY must be distinct in production.")
+    return flask_key, jwt_key
+
+
 env = resolve_app_environment()
+flask_signing_key, jwt_signing_key = resolve_signing_keys(env)
 print(f"App env: {env}")
 
 
@@ -157,6 +176,7 @@ session.mount("https://", HTTPAdapter(max_retries=retries))
 
 # 3) Creacion de la app
 app = Flask(__name__)
+app.secret_key = flask_signing_key
 app.request_class = PhotoUploadRequest
 app.config["APP_ENV"] = env
 app.logger.setLevel(logging.INFO)
@@ -212,7 +232,7 @@ db.init_app(app)
 
 
 # 7) JWT
-app.config["JWT_SECRET_KEY"] = os.getenv("JWT_SECRET_KEY")
+app.config["JWT_SECRET_KEY"] = jwt_signing_key
 app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(hours=24)
 jwt_manager = JWTManager(app)
 register_credential_revocation(jwt_manager)

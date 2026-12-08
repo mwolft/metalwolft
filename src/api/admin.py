@@ -6361,8 +6361,7 @@ class CustomerPhotoRequestAdminView(SecureModelView):
 
 # ========================== SETUP ADMIN ==========================
 def setup_admin(app):
-    # Secret key y tema
-    app.secret_key = os.getenv('FLASK_APP_KEY', 'sample key')
+    # La clave de sesion se configura y valida antes de registrar el admin.
     app.config['FLASK_ADMIN_SWATCH'] = 'sandstone'
 
     # Monta Flask-Admin en /admin

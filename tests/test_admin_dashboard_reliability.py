@@ -45,6 +45,9 @@ class DashboardReliabilityTest(unittest.TestCase):
         encoded = base64.b64encode(f"{username}:{password}".encode()).decode()
         return {"Authorization": f"Basic {encoded}"}
 
+    def test_setup_admin_preserves_configured_session_key(self):
+        self.assertEqual(self.app.secret_key, "test")
+
     def test_basic_auth_requires_configured_credentials(self):
         self.assertEqual(self.client.get("/admin/").status_code, 401)
         self.assertEqual(self.client.get("/admin/", headers=self.auth(password="wrong")).status_code, 401)
