@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import {
   ANALYTICS_CONSENT_CHANGED_EVENT,
   applyGoogleConsentMode,
+  getConsentPreferences,
   hasAnalyticsConsent
 } from "@/lib/analytics";
 
@@ -19,10 +20,8 @@ export function GtmAnalytics() {
     const updateConsent = () => {
       const hasConsent = hasAnalyticsConsent();
 
-      // Returning visitors can already have consent before this client component mounts.
-      if (hasConsent) {
-        applyGoogleConsentMode("all");
-      }
+      // Establish denied defaults before GTM can load, including on return visits.
+      applyGoogleConsentMode(getConsentPreferences());
 
       setIsEnabled(hasConsent);
     };

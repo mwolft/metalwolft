@@ -1,21 +1,11 @@
-export const ANALYTICS_CONSENT_STORAGE_KEY = "cookiesConsent";
+export const ANALYTICS_CONSENT_STORAGE_KEY = "mw:consent:v2";
 export const ANALYTICS_CONSENT_CHANGED_EVENT = "mw:analytics-consent-changed";
+export const CONSENT_SETTINGS_OPEN_EVENT = "mw:open-consent-settings";
+const LEGACY_CONSENT_STORAGE_KEY = "cookiesConsent";
 
-export type AnalyticsConsent = "all" | "necessary";
-
-type GtmEvent = {
-  event: string;
-  [key: string]: unknown;
-};
-
+export type ConsentPreferences = { version: 2; analytics: boolean; advertising: boolean };
+type GtmEvent = { event: string; [key: string]: unknown };
 type GoogleConsentStorage = "granted" | "denied";
-
-type GoogleConsentSettings = {
-  ad_storage: GoogleConsentStorage;
-  analytics_storage: GoogleConsentStorage;
-  ad_user_data: GoogleConsentStorage;
-  ad_personalization: GoogleConsentStorage;
-};
 
 declare global {
   interface Window {
@@ -25,78 +15,65 @@ declare global {
   }
 }
 
-function googleConsentSettings(storage: GoogleConsentStorage): GoogleConsentSettings {
-  return {
-    ad_storage: storage,
-    analytics_storage: storage,
-    ad_user_data: storage,
-    ad_personalization: storage
-  };
+function googleConsentSettings(consent: ConsentPreferences | null) {
+  const analytics: GoogleConsentStorage = consent?.analytics ? "granted" : "denied";
+  const advertising: GoogleConsentStorage = consent?.advertising ? "granted" : "denied";
+  return { analytics_storage: analytics, ad_storage: advertising, ad_user_data: advertising, ad_personalization: advertising };
 }
 
 function ensureGoogleTagFunction() {
   window.dataLayer = window.dataLayer || [];
-
   if (!window.gtag) {
-    window.gtag = function gtag(..._args: unknown[]) {
-      window.dataLayer?.push(arguments);
-    };
+    window.gtag = function gtag(..._args: unknown[]) { window.dataLayer?.push(arguments); };
   }
 }
 
-export function applyGoogleConsentMode(consent: AnalyticsConsent) {
-  if (typeof window === "undefined") {
-    return;
-  }
-
+export function applyGoogleConsentMode(consent: ConsentPreferences | null) {
+  if (typeof window === "undefined") return;
   ensureGoogleTagFunction();
-
   if (!window.__mwGoogleConsentDefaultSet) {
-    window.gtag?.("consent", "default", googleConsentSettings("denied"));
+    window.gtag?.("consent", "default", googleConsentSettings(null));
     window.__mwGoogleConsentDefaultSet = true;
   }
-
-  const storage = consent === "all" ? "granted" : "denied";
-  window.gtag?.("consent", "update", googleConsentSettings(storage));
+  window.gtag?.("consent", "update", googleConsentSettings(consent));
 }
 
-export function getAnalyticsConsent(): AnalyticsConsent | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-
-  const storedConsent = window.localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY);
-  if (storedConsent === "all") {
-    return "all";
-  }
-
-  // "essential" was the legacy opt-out value.
-  if (storedConsent === "necessary" || storedConsent === "essential") {
-    return "necessary";
-  }
-
+export function getConsentPreferences(): ConsentPreferences | null {
+  if (typeof window === "undefined") return null;
+  try {
+    let stored: unknown = null;
+    try { stored = JSON.parse(window.localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY) || "null"); } catch { /* Treat malformed preferences as absent. */ }
+    if (typeof stored !== "object" || stored === null) stored = null;
+    const candidate = stored as Partial<ConsentPreferences> | null;
+    if (candidate?.version === 2 && typeof candidate.analytics === "boolean" && typeof candidate.advertising === "boolean") {
+      return { version: 2, analytics: candidate.analytics, advertising: candidate.advertising };
+    }
+    // The old "all" choice covered analytics only; it cannot authorize advertising.
+    const legacy = window.localStorage.getItem(LEGACY_CONSENT_STORAGE_KEY);
+    if (legacy === "necessary" || legacy === "essential") return { version: 2, analytics: false, advertising: false };
+  } catch { /* Unavailable storage never grants consent. */ }
   return null;
 }
 
-export function hasAnalyticsConsent() {
-  return getAnalyticsConsent() === "all";
-}
+export function hasAnalyticsConsent() { return getConsentPreferences()?.analytics === true; }
 
-export function setAnalyticsConsent(consent: AnalyticsConsent) {
-  if (typeof window === "undefined") {
-    return;
+export function setConsentPreferences(preferences: Pick<ConsentPreferences, "analytics" | "advertising">) {
+  if (typeof window === "undefined") return false;
+  const consent: ConsentPreferences = { version: 2, ...preferences };
+  try {
+    window.localStorage.setItem(ANALYTICS_CONSENT_STORAGE_KEY, JSON.stringify(consent));
+  } catch {
+    applyGoogleConsentMode(null);
+    return false;
   }
-
-  window.localStorage.setItem(ANALYTICS_CONSENT_STORAGE_KEY, consent);
+  try { window.localStorage.removeItem(LEGACY_CONSENT_STORAGE_KEY); } catch { /* V2 remains authoritative. */ }
   applyGoogleConsentMode(consent);
   window.dispatchEvent(new Event(ANALYTICS_CONSENT_CHANGED_EVENT));
+  return true;
 }
 
 export function pushGtmEvent(event: GtmEvent) {
-  if (!hasAnalyticsConsent()) {
-    return false;
-  }
-
+  if (typeof window === "undefined" || !hasAnalyticsConsent()) return false;
   window.dataLayer = window.dataLayer || [];
   window.dataLayer.push(event);
   return true;
