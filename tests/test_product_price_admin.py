@@ -1,4 +1,5 @@
 import base64
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -57,9 +58,8 @@ class ProductPriceAdminTest(unittest.TestCase):
         return {"Authorization": f"Basic {token}"}
 
     def csrf(self):
-        self.client.get('/admin/productprices/', headers=self.auth())
-        with self.client.session_transaction() as browser_session:
-            return browser_session['product_price_csrf']
+        response = self.client.get('/admin/productprices/', headers=self.auth())
+        return re.search(r'data-csrf="([^"]+)"', response.get_data(as_text=True)).group(1)
 
     def post(self, changes, token=None):
         return self.client.post('/admin/productprices/', json={'changes': changes},

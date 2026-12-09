@@ -1,6 +1,7 @@
 import base64
 import importlib.util
 import json
+import re
 import sys
 import unittest
 from datetime import datetime
@@ -142,11 +143,13 @@ class GoogleAdsMonthlySpendTest(unittest.TestCase):
         url = "/admin/googleadsmonthlyspend/"
         self.assertEqual(self.client.get(url).status_code, 401)
         self.assertEqual(self.client.get(url, headers=self.auth).status_code, 200)
+        new_page = self.client.get(f"{url}new/", headers=self.auth)
+        token = re.search(rb'name="csrf_token"[^>]*value="([^"]+)"', new_page.data).group(1).decode()
 
         created = self.client.post(
             f"{url}new/",
             headers=self.auth,
-            data={"year": "2026", "month": "9", "amount": "123.45", "note": "Factura revisada"},
+            data={"csrf_token": token, "year": "2026", "month": "9", "amount": "123.45", "note": "Factura revisada"},
         )
         self.assertEqual(created.status_code, 302)
         with self.app.app_context():
@@ -157,13 +160,13 @@ class GoogleAdsMonthlySpendTest(unittest.TestCase):
         edited = self.client.post(
             f"{url}edit/?id={record_id}",
             headers=self.auth,
-            data={"year": "2026", "month": "9", "amount": "0.00", "note": "Sin gasto"},
+            data={"csrf_token": token, "year": "2026", "month": "9", "amount": "0.00", "note": "Sin gasto"},
         )
         self.assertEqual(edited.status_code, 302)
         with self.app.app_context():
             self.assertEqual(db.session.get(GoogleAdsMonthlySpend, record_id).amount, Decimal("0.00"))
 
-        deleted = self.client.post(f"{url}delete/", headers=self.auth, data={"id": str(record_id)})
+        deleted = self.client.post(f"{url}delete/", headers=self.auth, data={"csrf_token": token, "id": str(record_id)})
         self.assertEqual(deleted.status_code, 302)
         with self.app.app_context():
             self.assertIsNone(db.session.get(GoogleAdsMonthlySpend, record_id))

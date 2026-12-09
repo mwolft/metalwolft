@@ -77,7 +77,8 @@ class FlaskAdminOrderSentEmailOptionsTest(unittest.TestCase):
         maintenance=True,
     ):
         order = db.session.get(Orders, self.order_id)
-        form = self.view.edit_form(order)
+        with self.app.test_request_context("/admin/orders/edit/"):
+            form = self.view.edit_form(order)
         form.order_status.data = status
         form.send_sent_status_email.data = sent_master
         form.include_receipt_guide_in_sent_email.data = receipt
@@ -162,7 +163,9 @@ class FlaskAdminOrderSentEmailOptionsTest(unittest.TestCase):
     def test_notification_fields_default_to_true_without_persisting_on_orders(self):
         with self.app.app_context():
             order = db.session.get(Orders, self.order_id)
-            form = self.view.edit_form(order)
+            with self.app.test_request_context("/admin/orders/edit/"):
+                with patch("flask_admin.model.base.get_form_data", return_value=None):
+                    form = self.view.edit_form(order)
 
             for field_name in self.view._ORDER_STATUS_EMAIL_OPTION_FIELDS:
                 self.assertTrue(getattr(form, field_name).data)

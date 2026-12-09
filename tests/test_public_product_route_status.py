@@ -311,7 +311,7 @@ class PublicProductRouteStatusTest(unittest.TestCase):
         resolve_product.assert_not_called()
 
     def test_design_request_preflight_allows_idempotency_key(self):
-        origin = "https://example-3002.app.github.dev"
+        origin = "https://www.metalwolft.com"
         response = self.client.options(
             "/api/design-requests",
             headers={

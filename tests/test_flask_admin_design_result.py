@@ -383,9 +383,11 @@ class FlaskAdminDesignResultTest(unittest.TestCase):
             db.session.commit()
         with self.app.test_request_context():
             edit_url = self.view.get_url(f"{self.view.endpoint}.edit_view", id=self.request_id)
+        page = self.client.get(edit_url, headers=self._auth_header())
+        csrf = re.search(rb'name="csrf_token"[^>]*value="([^"]+)"', page.data).group(1).decode()
         response = self.client.post(
             edit_url,
-            data={"status": submitted_status},
+            data={"status": submitted_status, "csrf_token": csrf},
             headers=self._auth_header(),
             follow_redirects=True,
         )

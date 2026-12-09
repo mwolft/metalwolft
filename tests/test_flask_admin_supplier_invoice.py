@@ -516,9 +516,12 @@ class FlaskAdminSupplierInvoiceTest(unittest.TestCase):
         self.assertNotIn('value="G01" selected', html)
 
     def test_new_draft_persists_blank_expense_code_as_null(self):
+        page = self.client.get("/admin/supplierinvoice/new/", headers=self._auth_header())
+        token = re.search(rb'name="csrf_token"[^>]*value="([^"]+)"', page.data).group(1).decode()
         response = self.client.post(
             "/admin/supplierinvoice/new/",
             data={
+                "csrf_token": token,
                 "status": SupplierInvoice.STATUS_DRAFT,
                 "aeat_expense_concept_code": "",
                 "issue_date": "",
@@ -707,6 +710,7 @@ class FlaskAdminSupplierInvoiceTest(unittest.TestCase):
                 },
             ):
                 form = self.view.create_form()
+                form.csrf_token.data = form.csrf_token.current_token
                 self.assertTrue(form.validate())
                 invoice = SupplierInvoice()
                 form.populate_obj(invoice)
@@ -731,6 +735,7 @@ class FlaskAdminSupplierInvoiceTest(unittest.TestCase):
                 data={"issue_date": "", "operation_date": ""},
             ):
                 form = self.view.create_form()
+                form.csrf_token.data = form.csrf_token.current_token
                 self.assertTrue(form.validate())
                 self.assertFalse(form.issue_date.errors)
                 self.assertFalse(form.operation_date.errors)
@@ -786,6 +791,7 @@ class FlaskAdminSupplierInvoiceTest(unittest.TestCase):
                 data=form_data,
             ):
                 form = self.view.create_form()
+                form.csrf_token.data = form.csrf_token.current_token
                 self.assertTrue(form.validate())
                 invoice = SupplierInvoice()
                 form.populate_obj(invoice)

@@ -1,4 +1,5 @@
 import io
+import re
 import unittest
 from datetime import date
 from decimal import Decimal
@@ -127,13 +128,8 @@ class GoogleAdsPurchaseImportTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertEqual(self.client.post('/admin/ads-purchases', headers=self.auth,
                                          data={'month': '2026-01'}).status_code, 400)
-        with self.client.session_transaction() as browser_session:
-            token = browser_session['google_ads_purchase_csv_csrf'] if (
-                'google_ads_purchase_csv_csrf' in browser_session) else None
-        if token is None:
-            self.client.get('/admin/ads-purchases-import', headers=self.auth)
-            with self.client.session_transaction() as browser_session:
-                token = browser_session['google_ads_purchase_csv_csrf']
+        import_page = self.client.get('/admin/ads-purchases-import', headers=self.auth)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', import_page.get_data(as_text=True)).group(1)
         response = self.client.post('/admin/ads-purchases-import', headers=self.auth,
             data={'csrf_token': token, 'purchase_csv': (io.BytesIO(report(JAN, LOCAL, OCT)), 'p.csv')},
             content_type='multipart/form-data')
@@ -155,8 +151,7 @@ class GoogleAdsPurchaseImportTest(unittest.TestCase):
         self.assertIn('Sin datos comparables', page.get_data(as_text=True))
         page = self.client.get('/admin/ads-purchases?edit=2026-01', headers=self.auth)
         self.assertEqual(page.status_code, 200)
-        with self.client.session_transaction() as browser_session:
-            token = browser_session['google_ads_purchase_manual_csrf']
+        token = re.search(r'name="csrf_token" value="([^"]+)"', page.get_data(as_text=True)).group(1)
         response = self.client.post('/admin/ads-purchases', headers=self.auth, data={
             'csrf_token': token, 'action': 'edit', 'month': '2026-01',
             'conversions': '5,25', 'value_eur': '1800,00',

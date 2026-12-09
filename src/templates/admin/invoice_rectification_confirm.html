@@ -12,6 +12,7 @@
       Esta operación no admite rectificaciones parciales.
     </p>
     <form method="post" action="{{ action_url }}">
+      <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() if admin_csrf_token is defined else '' }}">
       <div class="form-group">
         <label for="rectification_reason">Motivo</label>
         <select id="rectification_reason" name="rectification_reason" class="form-control" required>

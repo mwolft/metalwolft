@@ -12,13 +12,14 @@ from urllib3.util.retry import Retry
 from datetime import timedelta
 from flask import Flask, jsonify, send_from_directory, request, current_app, redirect
 from flask_migrate import Migrate
-from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from flask_talisman import Talisman
 
 from api.utils import APIException, mail
 from api.routes import api
-from api.admin import setup_admin
+from api.admin import setup_admin, _admin_credentials_valid
+from api.admin_csrf import submitted_admin_csrf_token, valid_admin_csrf_token
+from api.cors_policy import apply_cors_policy
 from api.commands import setup_commands
 from api.models import db
 from api.seo_routes import seo_bp
@@ -203,12 +204,9 @@ Talisman(app, content_security_policy=talisman_csp, force_https=force_https)
 
 
 # 5) CORS
-CORS(
-    app,
-    resources={r"/*": {"origins": "*"}},
-    supports_credentials=True,
-    allow_headers=["Content-Type", "Authorization", "Idempotency-Key"],
-)
+@app.after_request
+def restrict_browser_origins(response):
+    return apply_cors_policy(response, env)
 
 
 # 6) Base de datos
@@ -305,6 +303,17 @@ mail.init_app(app)
 
 # 9) Admin y comandos CLI
 setup_admin(app)
+
+
+@app.before_request
+def protect_admin_writes():
+    if not request.path.startswith("/admin/") or request.method in {"GET", "HEAD", "OPTIONS"}:
+        return None
+    if not _admin_credentials_valid(request.authorization or {}):
+        return ("Login required", 401, {"WWW-Authenticate": 'Basic realm="Login Required"'})
+    if not valid_admin_csrf_token(submitted_admin_csrf_token()):
+        return ("Invalid or expired CSRF token", 400)
+    return None
 setup_commands(app)
 
 

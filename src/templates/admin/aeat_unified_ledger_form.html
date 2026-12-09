@@ -5,6 +5,7 @@
     <h3>Descargar libro AEAT</h3>
     <p class="text-muted">Genera un workbook global con EXPEDIDAS_INGRESOS y RECIBIDAS_GASTOS.</p>
     <form method="post" action="{{ action_url }}" style="max-width:420px;">
+      <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() if admin_csrf_token is defined else '' }}">
       <div class="form-group">
         <label for="year">Ejercicio</label>
         <input id="year" name="year" class="form-control" type="number" min="1000" max="9999" value="{{ current_year }}" required>

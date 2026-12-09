@@ -1,6 +1,7 @@
 import base64
 import datetime
 import importlib.util
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -100,14 +101,13 @@ class ProductImageAdminTest(unittest.TestCase):
         self.assertIn(f"/admin/products/order-images/{self.product_id}".encode(), catalog.data)
 
     def test_csrf_rejection_and_persisted_reorder(self):
-        self.client.get(self.path, headers=self.auth)
+        page = self.client.get(self.path, headers=self.auth)
         invalid = self.client.post(self.path, headers=self.auth, data={
             "csrf_token": "invalid", "image_order": [str(self.image_id), "primary"],
         })
         self.assertEqual(invalid.status_code, 400)
         self.assertEqual(db.session.get(Products, self.product_id).imagen, "https://example.test/main.jpg")
-        with self.client.session_transaction() as user_session:
-            csrf = user_session["product_image_order_csrf"]
+        csrf = re.search(r'name="csrf_token" value="([^"]+)"', page.get_data(as_text=True)).group(1)
         saved = self.client.post(self.path, headers=self.auth, data={
             "csrf_token": csrf, "image_order": [str(self.image_id), "primary"],
         })
