@@ -18,7 +18,8 @@ from flask_talisman import Talisman
 
 from api.utils import APIException, mail
 from api.routes import api
-from api.admin import setup_admin
+from api.admin import setup_admin, _admin_credentials_valid
+from api.admin_csrf import submitted_admin_csrf_token, valid_admin_csrf_token
 from api.commands import setup_commands
 from api.models import db
 from api.seo_routes import seo_bp
@@ -305,6 +306,17 @@ mail.init_app(app)
 
 # 9) Admin y comandos CLI
 setup_admin(app)
+
+
+@app.before_request
+def protect_admin_writes():
+    if not request.path.startswith("/admin/") or request.method in {"GET", "HEAD", "OPTIONS"}:
+        return None
+    if not _admin_credentials_valid(request.authorization or {}):
+        return ("Login required", 401, {"WWW-Authenticate": 'Basic realm="Login Required"'})
+    if not valid_admin_csrf_token(submitted_admin_csrf_token()):
+        return ("Invalid or expired CSRF token", 400)
+    return None
 setup_commands(app)
 
 

@@ -87,8 +87,7 @@ class DashboardReliabilityTest(unittest.TestCase):
             config = DeliveryEstimateConfig.query.one()
             self.assertEqual((config.delivery_days, config.range_days), (18, 4))
 
-        with self.client.session_transaction() as browser_session:
-            csrf_token = browser_session['delivery_dashboard_csrf']
+        csrf_token = re.search(r'data-csrf="([^"]+)"', html).group(1)
         form = {'delivery_days': '20', 'range_days': '3',
                 'original_delivery_days': '18', 'original_range_days': '4'}
         self.assertEqual(self.client.post('/admin/delivery-estimate/save', data=form,

@@ -18,6 +18,7 @@ from markupsafe import Markup, escape
 from flask_admin.contrib.sqla import ModelView
 from flask_admin.contrib.sqla.form import InlineModelConverter, InlineModelFormList
 from flask_admin.form import RenderTemplateWidget, SecureForm
+from api.admin_csrf import issue_admin_csrf_token, valid_admin_csrf_token
 from flask_admin.model.template import EndpointLinkRowAction
 from wtforms import Form, validators
 from wtforms.fields import (
@@ -434,10 +435,7 @@ class SecureAdminIndexView(AdminIndexView):
                     delivery_error = 'No hay una configuración de entrega activa.'
             except (ValueError, DeliveryCalendarUnavailable) as exc:
                 delivery_error = str(exc)
-        delivery_csrf = session.get('delivery_dashboard_csrf')
-        if not delivery_csrf:
-            delivery_csrf = secrets.token_urlsafe(32)
-            session['delivery_dashboard_csrf'] = delivery_csrf
+        delivery_csrf = issue_admin_csrf_token()
 
         analytics_period_kind = request.args.get('period', 'all')
         analytics_date_from = request.args.get('date_from')
@@ -637,9 +635,8 @@ class SecureAdminIndexView(AdminIndexView):
 
     @expose('/delivery-estimate/save', methods=['POST'])
     def save_delivery_estimate(self):
-        token = session.get('delivery_dashboard_csrf')
         supplied = request.form.get('csrf_token')
-        if not token or not supplied or not hmac.compare_digest(str(token), str(supplied)):
+        if not valid_admin_csrf_token(supplied):
             return jsonify({'error': 'Formulario caducado. Recarga la página.'}), 400
         if not _delivery_dashboard_ready():
             return jsonify({'error': 'La migración de entrega estimada está pendiente.'}), 503
@@ -683,16 +680,11 @@ class SecureAdminIndexView(AdminIndexView):
     def import_google_ads_csv(self):
         if not inspect(db.engine).has_table(GoogleAdsImportedMonthlyCost.__tablename__):
             return Response('La importación requiere aplicar primero la migración de Google Ads.', status=503)
-        csrf_key = 'google_ads_csv_csrf'
-        token = session.get(csrf_key)
-        if not token:
-            token = secrets.token_urlsafe(32)
-            session[csrf_key] = token
+        token = issue_admin_csrf_token()
         error = result = None
         status = 200
         if request.method == 'POST':
-            if not request.form.get('csrf_token') or not hmac.compare_digest(
-                    str(token), str(request.form.get('csrf_token'))):
+            if not valid_admin_csrf_token(request.form.get('csrf_token')):
                 error, status = 'Formulario caducado. Vuelve a cargar la página.', 400
             else:
                 uploaded = request.files.get('cost_csv')
@@ -719,16 +711,11 @@ class SecureAdminIndexView(AdminIndexView):
                 GoogleAdsImportedMonthlyCost.__tablename__, GoogleAdsMonthlySpend.__tablename__,
                 GoogleAdsMonthlySpendChange.__tablename__)):
             return Response('La gestión manual requiere aplicar primero su migración.', status=503)
-        csrf_key = 'google_ads_monthly_csrf'
-        token = session.get(csrf_key)
-        if not token:
-            token = secrets.token_urlsafe(32)
-            session[csrf_key] = token
+        token = issue_admin_csrf_token()
         error = None
         status = 200
         if request.method == 'POST':
-            if not request.form.get('csrf_token') or not hmac.compare_digest(
-                    str(token), str(request.form.get('csrf_token'))):
+            if not valid_admin_csrf_token(request.form.get('csrf_token')):
                 error, status = 'Formulario caducado. Vuelve a cargar la página.', 400
             else:
                 try:
@@ -771,16 +758,11 @@ class SecureAdminIndexView(AdminIndexView):
     def import_ads_purchases(self):
         if not inspect(db.engine).has_table(GoogleAdsPurchaseMonthly.__tablename__):
             return Response('La importación de compras requiere su migración.', status=503)
-        key = 'google_ads_purchase_csv_csrf'
-        token = session.get(key)
-        if not token:
-            token = secrets.token_urlsafe(32)
-            session[key] = token
+        token = issue_admin_csrf_token()
         error = result = None
         status = 200
         if request.method == 'POST':
-            if not request.form.get('csrf_token') or not hmac.compare_digest(
-                    str(token), str(request.form.get('csrf_token'))):
+            if not valid_admin_csrf_token(request.form.get('csrf_token')):
                 error, status = 'Formulario caducado. Vuelve a cargar la página.', 400
             else:
                 uploaded = request.files.get('purchase_csv')
@@ -805,16 +787,11 @@ class SecureAdminIndexView(AdminIndexView):
     def manage_ads_purchases(self):
         if not inspect(db.engine).has_table(GoogleAdsPurchaseMonthly.__tablename__):
             return Response('La gestión de compras requiere su migración.', status=503)
-        key = 'google_ads_purchase_manual_csrf'
-        token = session.get(key)
-        if not token:
-            token = secrets.token_urlsafe(32)
-            session[key] = token
+        token = issue_admin_csrf_token()
         error = None
         status = 200
         if request.method == 'POST':
-            if not request.form.get('csrf_token') or not hmac.compare_digest(
-                    str(token), str(request.form.get('csrf_token'))):
+            if not valid_admin_csrf_token(request.form.get('csrf_token')):
                 error, status = 'Formulario caducado. Vuelve a cargar la página.', 400
             else:
                 try:
@@ -968,6 +945,7 @@ class SafeModelView(SecureModelView):
     y borrado masivo habilitado.
     """
     can_delete = True
+    form_base_class = SecureForm
     action_disallowed_list = []   # asegura que 'delete' esté permitido
 
 
@@ -1182,13 +1160,10 @@ class ProductPriceAdminView(BaseView):
 
     @expose('/', methods=['GET', 'POST'])
     def index(self):
-        token = session.get('product_price_csrf')
-        if not token:
-            token = secrets.token_urlsafe(32)
-            session['product_price_csrf'] = token
+        token = issue_admin_csrf_token()
         if request.method == 'POST':
             supplied = request.headers.get('X-CSRF-Token')
-            if not supplied or not hmac.compare_digest(token, supplied):
+            if not valid_admin_csrf_token(supplied):
                 return jsonify({'error': 'Formulario caducado. Recarga la página.'}), 400
             payload = request.get_json(silent=True)
             if not isinstance(payload, dict):
@@ -1253,9 +1228,8 @@ class ProductAdminView(SafeModelView):
     def order_images(self, product_id):
         product = Products.query.get_or_404(product_id)
         if request.method == 'POST':
-            expected = session.get('product_image_order_csrf')
             supplied = request.form.get('csrf_token')
-            if not isinstance(expected, str) or not isinstance(supplied, str) or not hmac.compare_digest(expected, supplied):
+            if not valid_admin_csrf_token(supplied):
                 return Response('Invalid CSRF token', 400)
             try:
                 save_product_image_order(db.session, product_id, request.form.getlist('image_order'))
@@ -1270,10 +1244,7 @@ class ProductAdminView(SafeModelView):
                 flash('Orden de imágenes guardado.', 'success')
             return redirect(self.get_url('.order_images', product_id=product_id))
 
-        csrf_token = session.get('product_image_order_csrf')
-        if not csrf_token:
-            csrf_token = secrets.token_urlsafe(32)
-            session['product_image_order_csrf'] = csrf_token
+        csrf_token = issue_admin_csrf_token()
         return self.render(
             'admin/product_image_order.html', product=product,
             images=image_order_entries(product), csrf_token=csrf_token,
@@ -1511,25 +1482,15 @@ class DesignServicePriceTierAdminView(SafeModelView):
         return super().on_model_change(form, model, is_created)
 
 
-DESIGN_RESULT_UPLOAD_CSRF_SESSION_KEY = "design_result_upload_csrf"
 DESIGN_RESULT_UPLOAD_SUBMISSION_TOKEN_SESSION_KEY = "design_result_upload_submission"
 
 
 def _issue_design_result_upload_csrf_token():
-    token = session.get(DESIGN_RESULT_UPLOAD_CSRF_SESSION_KEY)
-    if not token:
-        token = secrets.token_urlsafe(32)
-        session[DESIGN_RESULT_UPLOAD_CSRF_SESSION_KEY] = token
-    return token
+    return issue_admin_csrf_token()
 
 
 def _valid_design_result_upload_csrf_token(token):
-    expected_token = session.get(DESIGN_RESULT_UPLOAD_CSRF_SESSION_KEY)
-    return bool(
-        expected_token
-        and token
-        and hmac.compare_digest(str(expected_token), str(token))
-    )
+    return valid_admin_csrf_token(token)
 
 
 def _issue_design_result_upload_submission_token():
@@ -1837,24 +1798,12 @@ class DesignRequestAdminView(SafeModelView):
         return redirect(redirect_url)
 
 
-WORK_ORDER_CSRF_SESSION_KEY = "work_order_csrf"
-
-
 def _issue_work_order_csrf_token():
-    token = session.get(WORK_ORDER_CSRF_SESSION_KEY)
-    if not token:
-        token = secrets.token_urlsafe(32)
-        session[WORK_ORDER_CSRF_SESSION_KEY] = token
-    return token
+    return issue_admin_csrf_token()
 
 
 def _valid_work_order_csrf_token(token):
-    expected_token = session.get(WORK_ORDER_CSRF_SESSION_KEY)
-    return bool(
-        isinstance(token, str)
-        and isinstance(expected_token, str)
-        and hmac.compare_digest(token, expected_token)
-    )
+    return valid_admin_csrf_token(token)
 
 
 _PRODUCTION_QUEUE_STATUSES = frozenset({"pendiente", "fabricacion", "pintura", "embalaje"})
@@ -2568,33 +2517,15 @@ class OrderAdminView(SafeModelView):
             flash('Los servicios de diseño previo no generan parte de fabricación.', 'error')
             return redirect(self.get_url('.details_view', id=order.id))
 
-        try:
-            actor = request.authorization.username if request.authorization else None
-            work_order, _created = get_or_create_work_order(
-                db_session=self.session,
-                order=order,
-                created_by=actor,
+        work_order = self.session.query(WorkOrder).filter_by(order_id=order_id).one_or_none()
+        if work_order is None:
+            return self.render(
+                'admin/order_work_order_create.html',
+                create_url=self.get_url('.create_work_order_view', order_id=order_id),
+                order_detail_url=self.get_url('.details_view', id=order_id),
+                csrf_token=issue_admin_csrf_token(),
             )
-            self.session.commit()
-            data = WorkOrderBuilder.from_work_order(work_order).to_template_context()
-        except WorkOrderValidationError as exc:
-            self.session.rollback()
-            flash(str(exc), 'error')
-            return redirect(self.get_url('.details_view', id=order.id))
-        except IntegrityError:
-            # The unique order_id constraint makes concurrent first access idempotent.
-            self.session.rollback()
-            work_order = self.session.query(WorkOrder).filter_by(order_id=order_id).one_or_none()
-            if work_order is None:
-                current_app.logger.exception('Work-order creation conflict without persisted snapshot order_id=%s', order_id)
-                flash('No se ha podido generar el parte de fabricación.', 'error')
-                return redirect(self.get_url('.details_view', id=order_id))
-            data = WorkOrderBuilder.from_work_order(work_order).to_template_context()
-        except Exception:
-            self.session.rollback()
-            current_app.logger.exception('Unexpected work-order generation failure order_id=%s', order_id)
-            flash('No se ha podido generar el parte de fabricación.', 'error')
-            return redirect(self.get_url('.details_view', id=order.id))
+        data = WorkOrderBuilder.from_work_order(work_order).to_template_context()
 
         return self.render(
             'admin/order_work_order.html',
@@ -2606,6 +2537,30 @@ class OrderAdminView(SafeModelView):
             pdf_url=self.get_url('.work_order_pdf_view', order_id=order.id),
             order_detail_url=self.get_url('.details_view', id=order.id),
         )
+
+    @expose('/<int:order_id>/parte-trabajo/crear/', methods=['POST'])
+    def create_work_order_view(self, order_id):
+        order = self.session.get(Orders, order_id)
+        if not order or order_contains_design_service(order):
+            return Response('Pedido no disponible para fabricación.', 404)
+        try:
+            actor = request.authorization.username if request.authorization else None
+            get_or_create_work_order(db_session=self.session, order=order, created_by=actor)
+            self.session.commit()
+        except IntegrityError:
+            self.session.rollback()
+            if self.session.query(WorkOrder).filter_by(order_id=order_id).one_or_none() is None:
+                raise
+        except WorkOrderValidationError as exc:
+            self.session.rollback()
+            flash(str(exc), 'error')
+            return redirect(self.get_url('.details_view', id=order_id))
+        except Exception:
+            self.session.rollback()
+            current_app.logger.exception('Unexpected work-order generation failure order_id=%s', order_id)
+            flash('No se ha podido generar el parte de fabricación.', 'error')
+            return redirect(self.get_url('.details_view', id=order_id))
+        return redirect(self.get_url('.work_order_view', order_id=order_id))
 
     @expose('/<int:order_id>/parte-trabajo.pdf', methods=['GET'])
     def work_order_pdf_view(self, order_id):
@@ -4254,25 +4209,15 @@ def _format_supplier_invoice_hash(view, context, model, name):
     return f"{snapshot_hash[:12]}…"
 
 
-SUPPLIER_DOCUMENT_UPLOAD_CSRF_SESSION_KEY = "supplier_document_upload_csrf"
 SUPPLIER_DOCUMENT_UPLOAD_AND_PROCESS_TOKEN_SESSION_KEY = "supplier_document_upload_and_process"
 
 
 def _issue_supplier_document_upload_csrf_token():
-    token = session.get(SUPPLIER_DOCUMENT_UPLOAD_CSRF_SESSION_KEY)
-    if not token:
-        token = secrets.token_urlsafe(32)
-        session[SUPPLIER_DOCUMENT_UPLOAD_CSRF_SESSION_KEY] = token
-    return token
+    return issue_admin_csrf_token()
 
 
 def _valid_supplier_document_upload_csrf_token(token):
-    expected_token = session.get(SUPPLIER_DOCUMENT_UPLOAD_CSRF_SESSION_KEY)
-    return bool(
-        expected_token
-        and token
-        and hmac.compare_digest(str(expected_token), str(token))
-    )
+    return valid_admin_csrf_token(token)
 
 
 def _issue_supplier_document_upload_and_process_token():
@@ -6363,6 +6308,10 @@ class CustomerPhotoRequestAdminView(SecureModelView):
 def setup_admin(app):
     # La clave de sesion se configura y valida antes de registrar el admin.
     app.config['FLASK_ADMIN_SWATCH'] = 'sandstone'
+
+    @app.context_processor
+    def admin_csrf_template_context():
+        return {"admin_csrf_token": issue_admin_csrf_token}
 
     # Monta Flask-Admin en /admin
     admin = Admin(

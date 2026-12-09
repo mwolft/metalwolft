@@ -1,4 +1,5 @@
 import base64
+import re
 import io
 import sys
 import unittest
@@ -173,8 +174,7 @@ class GoogleAdsCsvImportTest(unittest.TestCase):
         self.assertEqual(self.client.get('/admin/ads-monthly').status_code, 401)
         response = self.client.get('/admin/ads-monthly', headers=self.auth)
         self.assertEqual(response.status_code, 200)
-        with self.client.session_transaction() as browser_session:
-            token = browser_session['google_ads_monthly_csrf']
+        token = re.search(r'name="csrf_token" value="([^"]+)"', response.get_data(as_text=True)).group(1)
         self.assertEqual(self.client.post('/admin/ads-monthly', headers=self.auth,
             data={'action': 'add', 'month': '2025-07', 'amount': '40.00'}).status_code, 400)
         response = self.client.post('/admin/ads-monthly', headers=self.auth,
@@ -199,8 +199,7 @@ class GoogleAdsCsvImportTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.client.post('/admin/ads-import', headers=self.auth,
             data={'cost_csv': (io.BytesIO(csv_data(JULY)), 'cost.csv')}).status_code, 400)
-        with self.client.session_transaction() as browser_session:
-            token = browser_session['google_ads_csv_csrf']
+        token = re.search(r'name="csrf_token" value="([^"]+)"', response.get_data(as_text=True)).group(1)
         response = self.client.post('/admin/ads-import', headers=self.auth, data={
             'csrf_token': token, 'cost_csv': (io.BytesIO(csv_data(JULY)), 'cost.csv')
         })
