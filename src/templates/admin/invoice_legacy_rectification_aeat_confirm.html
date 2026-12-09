@@ -11,6 +11,7 @@
     </dl>
     <p class="text-warning">La decisión se registra con el administrador y la fecha de confirmación. No modifica el snapshot histórico ni su hash.</p>
     <form method="post" action="{{ action_url }}">
+      <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() if admin_csrf_token is defined else '' }}">
       <div class="form-group">
         <label for="rectification_aeat_type">Tipo fiscal AEAT</label>
         <select id="rectification_aeat_type" name="rectification_aeat_type" class="form-control" required>

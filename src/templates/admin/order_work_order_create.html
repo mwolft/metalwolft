@@ -1,0 +1,10 @@
+{% extends 'admin/master.html' %}
+{% block body %}
+  <h2>Crear parte de fabricación</h2>
+  <p>El parte se creará al confirmar esta acción.</p>
+  <form method="post" action="{{ create_url }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn btn-primary">Crear parte</button>
+    <a class="btn btn-default" href="{{ order_detail_url }}">Cancelar</a>
+  </form>
+{% endblock %}

@@ -12,6 +12,7 @@
       Esta acción no se puede editar desde administración.
     </p>
     <form method="post" action="{{ action_url }}">
+      <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() if admin_csrf_token is defined else '' }}">
       {% if duplicate_count %}
         <div class="alert alert-warning">
           Se ha detectado {{ duplicate_count }} posible coincidencia por proveedor y número de factura.

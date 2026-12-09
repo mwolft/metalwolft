@@ -38,6 +38,7 @@
     </div>
   </div>
   <form method="post" action="{{ action_url }}">
+    <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() if admin_csrf_token is defined else '' }}">
     <input type="hidden" name="confirm_issue" value="confirmed">
     <p class="text-muted">Esta acción emite y congela el snapshot fiscal. Después podrás generar PDF, registrar contabilidad y enviar el email desde el detalle de factura.</p>
     <button type="submit" class="btn btn-primary">CONFIRMAR EMISIÓN</button>

@@ -2,6 +2,7 @@ import ast
 import base64
 import copy
 import importlib.util
+import re
 import sys
 import unittest
 from datetime import datetime, timezone
@@ -283,6 +284,8 @@ class FlaskAdminVeriFactuRecordActionHttpTest(unittest.TestCase):
 
         self.client = self.app.test_client()
         self.action_url = self._rule(".action_view").rule
+        page = self.client.get("/admin/verifacturecord/", headers=self._auth_header())
+        self.csrf_token = re.search(rb'name="csrf_token"[^>]*value="([^"]+)"', page.data).group(1).decode()
 
     def tearDown(self):
         with self.app.app_context():
@@ -307,6 +310,7 @@ class FlaskAdminVeriFactuRecordActionHttpTest(unittest.TestCase):
         data = {
             "action": "prepare_verifactu_records",
             "url": "/admin/verifacturecord/",
+            "csrf_token": self.csrf_token,
         }
         if rowids:
             data["rowid"] = [str(rowid) for rowid in rowids]

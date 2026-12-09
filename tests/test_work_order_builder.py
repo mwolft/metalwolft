@@ -98,6 +98,16 @@ class WorkOrderBuilderTest(unittest.TestCase):
             self.order_id = self.order.id
         self.client = self.app.test_client()
 
+    def test_opening_new_work_order_does_not_write(self):
+        with self.app.app_context():
+            order = self._create_physical_order()
+            db.session.commit()
+            order_id = order.id
+        page = self.client.get(self._work_order_url(order_id), headers=self._auth_header())
+        self.assertIn(b"Crear parte", page.data)
+        with self.app.app_context():
+            self.assertEqual(WorkOrder.query.filter_by(order_id=order_id).count(), 0)
+
     def tearDown(self):
         with self.app.app_context():
             db.session.remove()
@@ -277,6 +287,19 @@ class WorkOrderBuilderTest(unittest.TestCase):
             if rule.endpoint.endswith(".work_order_view"):
                 return rule.rule.replace("<int:order_id>", str(order_id))
         raise AssertionError("Work-order route was not registered")
+
+    def _open_work_order(self, order_id=None):
+        url = self._work_order_url(order_id)
+        page = self.client.get(url, headers=self._auth_header())
+        if b'Crear parte' in page.data:
+            token = re.search(rb'name="csrf_token" value="([^"]+)"', page.data).group(1).decode()
+            created = self.client.post(
+                url.rstrip('/') + '/crear/', data={"csrf_token": token},
+                headers=self._auth_header(),
+            )
+            self.assertEqual(created.status_code, 302)
+            page = self.client.get(url, headers=self._auth_header())
+        return page
 
     def _observations_url(self, order_id=None):
         order_id = order_id or self.order_id
@@ -591,7 +614,7 @@ class WorkOrderBuilderTest(unittest.TestCase):
             self.assertEqual(data.order["estimated_delivery_date"], "06/10/2026")
             self.assertEqual(work_order.snapshot, original_snapshot)
 
-        html = self.client.get(self._work_order_url(), headers=self._auth_header())
+        html = self._open_work_order()
         self.assertEqual(html.status_code, 200)
         rendered = html.get_data(as_text=True)
         self.assertIn("Ignacio Historico", rendered)
@@ -710,7 +733,7 @@ class WorkOrderBuilderTest(unittest.TestCase):
         unauthenticated = self.client.get(self._work_order_url())
         self.assertEqual(unauthenticated.status_code, 401)
 
-        response = self.client.get(self._work_order_url(), headers=self._auth_header())
+        response = self._open_work_order()
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"PARTE DE FABRICACI", response.data.upper())
         self.assertIn(b"Reja Essex", response.data)
@@ -727,7 +750,7 @@ class WorkOrderBuilderTest(unittest.TestCase):
             self.assertEqual(db.session.query(WorkOrder).filter_by(order_id=self.order_id).count(), 1)
 
     def test_html_work_order_shows_no_consta_when_estimated_delivery_is_absent(self):
-        response = self.client.get(self._work_order_url(), headers=self._auth_header())
+        response = self._open_work_order()
 
         self.assertEqual(response.status_code, 200)
         self.assertRegex(
@@ -742,7 +765,7 @@ class WorkOrderBuilderTest(unittest.TestCase):
             db.session.commit()
             db.session.expire(order, ["user"])
 
-        response = self.client.get(self._work_order_url(), headers=self._auth_header())
+        response = self._open_work_order()
 
         self.assertEqual(response.status_code, 200)
         self.assertRegex(
@@ -751,7 +774,7 @@ class WorkOrderBuilderTest(unittest.TestCase):
         )
 
     def test_admin_notes_require_csrf_and_preserve_snapshot(self):
-        response = self.client.get(self._work_order_url(), headers=self._auth_header())
+        response = self._open_work_order()
         csrf_token = re.search(rb'name="csrf_token" value="([^"]+)"', response.data).group(1).decode()
 
         missing_csrf = self.client.post(
@@ -901,7 +924,7 @@ class WorkOrderBuilderTest(unittest.TestCase):
             self.assertNotIn(b"308.94", pdf)
 
     def test_manufactured_state_requires_csrf_preserves_order_and_can_be_reversed(self):
-        view = self.client.get(self._work_order_url(), headers=self._auth_header())
+        view = self._open_work_order()
         csrf_token = re.search(rb'name="csrf_token" value="([^"]+)"', view.data).group(1).decode()
         with self.app.app_context():
             order = db.session.get(Orders, self.order_id)
@@ -1003,7 +1026,7 @@ class WorkOrderBuilderTest(unittest.TestCase):
                 queue = admin_module._pending_manufacturing_queue(db.session)
             self.assertIn(order.locator, [item["locator"] for item in queue])
 
-        html = self.client.get(self._work_order_url(order_id), headers=self._auth_header())
+        html = self._open_work_order(order_id)
         self.assertEqual(html.status_code, 200)
         self.assertIn(b"Ana Sin Cuenta", html.data)
 
