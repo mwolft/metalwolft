@@ -315,9 +315,8 @@ class FlaskAdminInvoiceViewTest(unittest.TestCase):
         self.assertNotIn('name="total_amount"', detail_formatter)
 
         self.assertIn("@expose('/record-accounting/<int:invoice_id>', methods=['POST'])", self.view_source)
-        self.assertIn("request.args", route_source)
-        self.assertIn("request.form", route_source)
-        self.assertIn("request.get_json(silent=True)", route_source)
+        self.assertIn("_admin_invoice_action_has_unexpected_payload()", route_source)
+        self.assertIn('set(request.form) - {"csrf_token"}', function_source("_admin_invoice_action_has_unexpected_payload"))
         self.assertIn("Esta acción no acepta datos contables desde el navegador.", route_source)
 
     def test_accounting_status_formatter_hides_internal_status_values(self):
@@ -385,9 +384,8 @@ class FlaskAdminInvoiceViewTest(unittest.TestCase):
         self.assertNotIn("prepare_verifactu_record_for_submission", detail_formatter)
 
         self.assertIn("@expose('/generate-verifactu-record/<int:invoice_id>', methods=['POST'])", self.view_source)
-        self.assertIn("request.args", route_source)
-        self.assertIn("request.form", route_source)
-        self.assertIn("request.get_json(silent=True)", route_source)
+        self.assertIn("_admin_invoice_action_has_unexpected_payload()", route_source)
+        self.assertIn('set(request.form) - {"csrf_token"}', function_source("_admin_invoice_action_has_unexpected_payload"))
         self.assertIn("Esta acción no acepta datos VeriFactu desde el navegador.", route_source)
         self.assertNotIn("invoice_number = request", route_source)
         self.assertNotIn("output_dir", route_source)

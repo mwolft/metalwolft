@@ -169,12 +169,13 @@ class FlaskAdminInvoiceVeriFactuHttpTest(unittest.TestCase):
         ))
 
     def test_detail_without_record_shows_generate_button(self):
-        with self.app.app_context():
+        with self.app.test_request_context("/admin/invoices/details/"):
             html = self._formatter_html(self._invoice())
 
         self.assertIn("No generado", html)
         self.assertIn("GENERAR REGISTRO VERIFACTU", html)
         self.assertIn("method=\"post\"", html)
+        self.assertIn('name="csrf_token"', html)
 
     def test_detail_with_generated_record_hides_create_button(self):
         self.client.post(self._url(self.invoice_id), headers=self._auth_header())
