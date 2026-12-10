@@ -1099,9 +1099,11 @@ def _format_cart_reminder(view, context, model, name):
     return Markup(
         '<form method="post" action="{action_url}" style="margin:0;" '
         'onsubmit="return confirm(\'{confirmation}\');">'
+        '<input type="hidden" name="csrf_token" value="{csrf_token}">'
         '<button type="submit" class="btn btn-primary btn-sm">Enviar recordatorio</button>'
         "</form>"
-    ).format(action_url=action_url, confirmation=confirmation)
+    ).format(action_url=action_url, confirmation=confirmation,
+             csrf_token=issue_admin_csrf_token())
 
 
 class UsersAdminView(SafeModelView):
@@ -1425,6 +1427,7 @@ def _format_order_invoice_detail(view, context, model, name):
         "{legacy_notice}"
         '<form method="post" action="{action_url}" style="margin-top: 8px;" '
         'onsubmit="return confirm(\'{confirmation}\');">'
+        '<input type="hidden" name="csrf_token" value="{csrf_token}">'
         '<button type="submit" class="btn btn-success btn-sm">Emitir factura</button>'
         "</form>"
         "</div>"
@@ -1432,6 +1435,7 @@ def _format_order_invoice_detail(view, context, model, name):
         legacy_notice=legacy_notice,
         action_url=action_url,
         confirmation=confirmation,
+        csrf_token=issue_admin_csrf_token(),
     )
 
 
@@ -2415,7 +2419,7 @@ class OrderAdminView(SafeModelView):
 
         redirect_url = self.get_url(".details_view", id=order.id)
         request_data = request.get_json(silent=True) if request.is_json else None
-        if request.args or request.form or (
+        if _admin_invoice_action_has_unexpected_payload() or (
             request_data is not None and (not isinstance(request_data, dict) or request_data)
         ):
             flash('Esta acción no acepta datos fiscales desde el navegador.', 'error')
@@ -3872,12 +3876,14 @@ def _format_admin_invoice_pdf_detail(view, context, model, name):
         '<div class="invoice-pdf-admin-action">'
         '<div>{status}</div>'
         '<form method="post" action="{action_url}" style="margin-top: 8px;"{confirm_attr}>'
+        '<input type="hidden" name="csrf_token" value="{csrf_token}">'
         '<button type="submit" class="btn btn-warning btn-sm">{button_label}</button>'
         '</form>'
         '</div>'
     ).format(
         status=status,
         action_url=action_url,
+        csrf_token=issue_admin_csrf_token(),
         confirm_attr=confirm_attr,
         button_label=button_label,
     )
@@ -3951,6 +3957,7 @@ def _format_admin_invoice_accounting_detail(view, context, model, name):
         '<div class="invoice-accounting-admin-action">'
         '<div>Sin registrar</div>'
         '<form method="post" action="{action_url}" style="margin-top: 8px;">'
+        '<input type="hidden" name="csrf_token" value="{csrf_token}">'
         '<button type="submit" class="btn btn-primary btn-sm">Registrar contabilidad</button>'
         '</form>'
         '<div style="margin-top: 8px;">'
@@ -3958,7 +3965,12 @@ def _format_admin_invoice_accounting_detail(view, context, model, name):
         ' <a class="btn btn-default btn-sm" href="{aeat_export_url}">Exportar libro AEAT de ingresos</a>'
         '</div>'
         '</div>'
-    ).format(action_url=action_url, export_url=export_url, aeat_export_url=aeat_export_url)
+    ).format(
+        action_url=action_url,
+        csrf_token=issue_admin_csrf_token(),
+        export_url=export_url,
+        aeat_export_url=aeat_export_url,
+    )
 
 
 def _format_admin_invoice_email_detail(view, context, model, name):
@@ -3978,12 +3990,14 @@ def _format_admin_invoice_email_detail(view, context, model, name):
         '<div class="invoice-email-admin-action">'
         '<div>{status}</div>'
         '<form method="post" action="{action_url}" style="margin-top: 8px;"{confirm_attr}>'
+        '<input type="hidden" name="csrf_token" value="{csrf_token}">'
         '<button type="submit" class="btn btn-primary btn-sm">{button_label}</button>'
         '</form>'
         '</div>'
     ).format(
         status=_format_admin_invoice_nullable(status),
         action_url=action_url,
+        csrf_token=issue_admin_csrf_token(),
         confirm_attr=Markup(confirm_attr),
         button_label=button_label,
     )
@@ -4061,16 +4075,25 @@ def _format_admin_invoice_verifactu_detail(view, context, model, name):
         '<div class="invoice-verifactu-admin-action">'
         '<div>No generado</div>'
         '<form method="post" action="{action_url}" style="margin-top: 8px;">'
+        '<input type="hidden" name="csrf_token" value="{csrf_token}">'
         '<button type="submit" class="btn btn-primary btn-sm">GENERAR REGISTRO VERIFACTU</button>'
         '</form>'
         '</div>'
-    ).format(action_url=action_url)
+    ).format(action_url=action_url, csrf_token=issue_admin_csrf_token())
 
 
 def _admin_invoice_accounting_success_message(*, already_existed):
     if already_existed:
         return "La factura ya tenía registro contable."
     return "Registro contable creado correctamente."
+
+
+def _admin_invoice_action_has_unexpected_payload():
+    return bool(
+        request.args
+        or set(request.form) - {"csrf_token"}
+        or (request.get_json(silent=True) or {})
+    )
 
 
 def _admin_accounting_export_folder():
@@ -5599,7 +5622,7 @@ class InvoiceAdminView(SafeModelView):
             flash('Factura no encontrada.', 'error')
             return redirect(self.get_url(".index_view"))
 
-        if request.args or request.form or (request.get_json(silent=True) or {}):
+        if _admin_invoice_action_has_unexpected_payload():
             flash('Esta acción no acepta datos de email desde el navegador.', 'error')
             return redirect(self.get_url(".details_view", id=invoice.id))
 
@@ -5670,7 +5693,7 @@ class InvoiceAdminView(SafeModelView):
             flash('Factura no encontrada.', 'error')
             return redirect(self.get_url(".index_view"))
 
-        if request.args or request.form or (request.get_json(silent=True) or {}):
+        if _admin_invoice_action_has_unexpected_payload():
             flash('Esta acción no acepta datos contables desde el navegador.', 'error')
             return redirect(self.get_url(".details_view", id=invoice.id))
 
@@ -5729,7 +5752,7 @@ class InvoiceAdminView(SafeModelView):
             flash('Factura no encontrada.', 'error')
             return redirect(self.get_url(".index_view"))
 
-        if request.args or request.form or (request.get_json(silent=True) or {}):
+        if _admin_invoice_action_has_unexpected_payload():
             flash('Esta acción no acepta datos VeriFactu desde el navegador.', 'error')
             return redirect(self.get_url(".details_view", id=invoice.id))
 

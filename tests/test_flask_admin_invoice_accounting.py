@@ -68,9 +68,7 @@ class FlaskAdminInvoiceAccountingSourceTest(unittest.TestCase):
         route_source = function_source("record_accounting")
 
         self.assertIn("@expose('/record-accounting/<int:invoice_id>', methods=['POST'])", admin_source)
-        self.assertIn("request.args", route_source)
-        self.assertIn("request.form", route_source)
-        self.assertIn("request.get_json(silent=True)", route_source)
+        self.assertIn("_admin_invoice_action_has_unexpected_payload()", route_source)
         self.assertIn("Esta acción no acepta datos contables desde el navegador.", route_source)
 
     def test_record_route_delegates_to_domain_service_and_controls_transaction(self):

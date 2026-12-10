@@ -91,9 +91,7 @@ class FlaskAdminInvoiceEmailSourceTest(unittest.TestCase):
         self.assertIn("Enviar factura", detail_formatter)
         self.assertIn("Reenviar factura", detail_formatter)
         self.assertIn("@expose('/send-email/<int:invoice_id>', methods=['POST'])", source())
-        self.assertIn("request.args", route_source)
-        self.assertIn("request.form", route_source)
-        self.assertIn("request.get_json(silent=True)", route_source)
+        self.assertIn("_admin_invoice_action_has_unexpected_payload()", route_source)
         self.assertIn("Esta acción no acepta datos de email desde el navegador.", route_source)
 
     def test_route_delegates_to_email_service_and_controls_transaction(self):
