@@ -63,8 +63,10 @@ class FlaskAdminOrderIssueInvoiceSourceTest(unittest.TestCase):
         self.assertNotIn("from api.routes", self.admin_source)
         self.assertNotIn("requests.", self.issue_source)
         self.assertNotIn("/api/admin/orders", self.issue_source)
-        self.assertIn("request.args", self.issue_source)
-        self.assertIn("request.form", self.issue_source)
+        self.assertIn("_admin_invoice_action_has_unexpected_payload()", self.issue_source)
+        payload_guard = function_source("_admin_invoice_action_has_unexpected_payload")
+        self.assertIn("request.args", payload_guard)
+        self.assertIn("request.form", payload_guard)
         self.assertIn("request.get_json(silent=True)", self.issue_source)
         self.assertIn("Esta acción no acepta datos fiscales desde el navegador.", self.issue_source)
 
