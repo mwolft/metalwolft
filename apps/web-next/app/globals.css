@@ -4331,33 +4331,49 @@ a.mw-product-version-nav__option:focus-visible {
   display: flex;
   justify-content: center;
   pointer-events: none;
+  font-family: "Segoe UI", "Trebuchet MS", sans-serif;
 }
 
 .mw-cookie-consent__content {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 1rem;
+  gap: 1.25rem;
   width: 100%;
-  padding: 0.8rem 1rem;
+  padding: 0.9rem clamp(1rem, 3vw, 2rem);
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: linear-gradient(135deg, #757575 0%, #666666 100%);
   box-shadow: 0 12px 30px rgba(17, 24, 39, 0.28);
   pointer-events: auto;
+  max-height: 100dvh;
+  overflow-y: auto;
 }
 
-.mw-cookie-consent__copy { min-width: 0; }
-.mw-cookie-consent__preferences { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem 1rem; margin-top: 0.55rem; color: #fff; font-size: 0.86rem; }
-.mw-cookie-consent__preferences small { display: block; opacity: 0.8; }
-.mw-cookie-consent__preferences label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
-.mw-cookie-consent__preferences input { accent-color: #cf1c35; width: 1rem; height: 1rem; }
+.mw-cookie-consent__content--expanded { align-items: flex-start; }
+.mw-cookie-consent__copy { min-width: 0; flex: 1 1 0; }
+.mw-cookie-consent__preferences { max-width: 760px; margin: 0.9rem auto 0; color: #fff; }
+.mw-cookie-consent__preferences-heading { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.3rem; }
+.mw-cookie-consent__preferences-heading svg { width: 19px; height: 19px; flex: 0 0 auto; }
+.mw-cookie-consent__preferences-heading h2 { margin: 0; font-size: 0.94rem; line-height: 1.3; font-weight: 700; }
+.mw-cookie-consent__preference { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 58px; padding: 0.55rem 0.15rem; border-top: 1px solid rgba(255, 255, 255, 0.2); }
+.mw-cookie-consent__preference:has(input) { cursor: pointer; }
+.mw-cookie-consent__preference-copy { display: grid; gap: 0.12rem; min-width: 0; }
+.mw-cookie-consent__preference-copy strong { font-size: 0.88rem; line-height: 1.2; }
+.mw-cookie-consent__preference-copy small { color: #f1f1f1; font-size: 0.78rem; line-height: 1.3; }
+.mw-cookie-consent__required { flex: 0 0 auto; color: #f1f1f1; font-size: 0.76rem; font-weight: 600; }
+.mw-cookie-consent__preference input { position: absolute; right: 0; width: 46px; height: 32px; margin: 0; opacity: 0; cursor: pointer; }
+.mw-cookie-consent__switch { position: relative; width: 42px; height: 24px; flex: 0 0 auto; border: 1px solid #e5e7eb; border-radius: 999px; background: #e5e7eb; transition: background 150ms ease, border-color 150ms ease; pointer-events: none; }
+.mw-cookie-consent__switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); transition: transform 150ms ease; }
+.mw-cookie-consent__preference input:checked + .mw-cookie-consent__switch { border-color: var(--mw-accent-dark); background: var(--mw-accent-dark); }
+.mw-cookie-consent__preference input:checked + .mw-cookie-consent__switch::after { transform: translateX(18px); }
+.mw-cookie-consent__preference input:focus-visible + .mw-cookie-consent__switch { outline: 3px solid #fff; outline-offset: 3px; }
 
 .mw-cookie-consent p {
   margin: 0;
   color: #ffffff;
-  text-align: center;
-  font-size: 0.88rem;
-  line-height: 1.45;
+  text-align: left;
+  font-size: 0.87rem;
+  line-height: 1.5;
 }
 
 .mw-cookie-consent a {
@@ -4369,22 +4385,26 @@ a.mw-product-version-nav__option:focus-visible {
 
 .mw-cookie-consent__actions {
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.5rem;
 }
 
+.mw-cookie-consent__content--expanded .mw-cookie-consent__actions { max-width: 330px; }
+
 .mw-cookie-consent__actions .mw-button {
-  min-height: 2.25rem;
+  min-height: 2.5rem;
   padding: 0.45rem 0.85rem;
   font-size: 0.86rem;
+  font-family: inherit;
 }
 
 .mw-cookie-consent__actions .mw-button--primary {
   border-color: #cf1c35;
   background: #cf1c35;
   color: #ffffff;
+  min-width: 8.6rem;
 }
 
 .mw-cookie-consent__actions .mw-button--secondary {
@@ -4392,6 +4412,8 @@ a.mw-product-version-nav__option:focus-visible {
   background: transparent;
   color: #f3f4f6;
 }
+
+.mw-cookie-consent__actions .mw-button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 
 
 .mw-cookie-consent__actions .mw-button--primary:hover,
@@ -6184,8 +6206,13 @@ a.mw-product-version-nav__option:focus-visible {
   .mw-cookie-consent__content {
     align-items: stretch;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: 0.8rem;
+    padding: 0.9rem 1rem calc(0.9rem + env(safe-area-inset-bottom));
   }
+
+  .mw-cookie-consent__content--expanded .mw-cookie-consent__actions { max-width: none; }
+  .mw-cookie-consent__preferences { margin-top: 0.85rem; }
+  .mw-cookie-consent__preference { gap: 0.75rem; }
 
   .mw-cookie-consent__actions {
     display: grid;
@@ -6196,7 +6223,13 @@ a.mw-product-version-nav__option:focus-visible {
 
   .mw-cookie-consent__actions .mw-button {
     justify-content: center;
+    min-width: 0;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mw-cookie-consent__switch,
+  .mw-cookie-consent__switch::after { transition: none; }
 }
 
 @media (max-width: 1160px) {

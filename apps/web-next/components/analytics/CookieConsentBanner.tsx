@@ -38,17 +38,47 @@ export function CookieConsentBanner() {
 
   return (
     <section aria-labelledby="mw-cookie-consent-title" className="mw-cookie-consent" role="region">
-      <div className="mw-cookie-consent__content">
+      <div className={`mw-cookie-consent__content${showPreferences ? " mw-cookie-consent__content--expanded" : ""}`}>
         <div className="mw-cookie-consent__copy">
           <p id="mw-cookie-consent-title">
             Utilizamos cookies necesarias para el funcionamiento de la web. Con tu permiso, usamos cookies analíticas para mejorarla y publicitarias para medir y personalizar nuestros anuncios.{" "}
             <Link href="/politica-cookies">Política de cookies</Link>
           </p>
           {showPreferences && (
-            <div className="mw-cookie-consent__preferences" role="group" aria-label="Preferencias de cookies">
-              <span>Necesarias <small>Siempre activas</small></span>
-              <label><input type="checkbox" checked={analytics} onChange={(event) => setAnalytics(event.target.checked)} /> Analíticas</label>
-              <label><input type="checkbox" checked={advertising} onChange={(event) => setAdvertising(event.target.checked)} /> Publicitarias</label>
+            <div className="mw-cookie-consent__preferences" role="group" aria-labelledby="mw-cookie-preferences-title">
+              <div className="mw-cookie-consent__preferences-heading">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.7" />
+                  <circle cx="8" cy="9" r="1" fill="currentColor" />
+                  <circle cx="15" cy="8" r="1" fill="currentColor" />
+                  <circle cx="10" cy="15" r="1" fill="currentColor" />
+                  <circle cx="16" cy="15" r="1" fill="currentColor" />
+                </svg>
+                <h2 id="mw-cookie-preferences-title">Preferencias de cookies</h2>
+              </div>
+              <div className="mw-cookie-consent__preference">
+                <span className="mw-cookie-consent__preference-copy">
+                  <strong>Necesarias</strong>
+                  <small>Funcionamiento de la tienda.</small>
+                </span>
+                <span className="mw-cookie-consent__required">Siempre activas</span>
+              </div>
+              <label className="mw-cookie-consent__preference">
+                <span className="mw-cookie-consent__preference-copy">
+                  <strong>Analíticas</strong>
+                  <small>Medición y mejora de la web.</small>
+                </span>
+                <input type="checkbox" role="switch" checked={analytics} onChange={(event) => setAnalytics(event.target.checked)} />
+                <span className="mw-cookie-consent__switch" aria-hidden="true" />
+              </label>
+              <label className="mw-cookie-consent__preference">
+                <span className="mw-cookie-consent__preference-copy">
+                  <strong>Publicitarias</strong>
+                  <small>Medición y personalización de anuncios.</small>
+                </span>
+                <input type="checkbox" role="switch" checked={advertising} onChange={(event) => setAdvertising(event.target.checked)} />
+                <span className="mw-cookie-consent__switch" aria-hidden="true" />
+              </label>
             </div>
           )}
         </div>
