@@ -1,10 +1,12 @@
 import base64
 import copy
 import importlib.util
+import re
 import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -27,10 +29,11 @@ HAS_FLASK_ADMIN_DEPS = all(
 )
 
 if HAS_FLASK_ADMIN_DEPS:
-    from flask import Flask  # noqa: E402
+    from flask import Flask, request  # noqa: E402
     from flask_admin import Admin  # noqa: E402
 
     import api.admin as admin_module  # noqa: E402
+    from api.admin_csrf import submitted_admin_csrf_token, valid_admin_csrf_token  # noqa: E402
     from api.invoice_pdf_service import (  # noqa: E402
         InvoicePdfIntegrityError,
         InvoicePdfResult,
@@ -67,6 +70,14 @@ class FlaskAdminInvoiceGeneratePdfHttpTest(unittest.TestCase):
         db.init_app(self.app)
         admin = Admin(self.app, url="/admin")
         admin.add_view(admin_module.InvoiceAdminView(Invoices, db.session))
+
+        @self.app.before_request
+        def protect_admin_writes():
+            if request.path.startswith("/admin/") and request.method == "POST":
+                if not admin_module._admin_credentials_valid(request.authorization or {}):
+                    return "Login required", 401, {"WWW-Authenticate": 'Basic realm="Login Required"'}
+                if not valid_admin_csrf_token(submitted_admin_csrf_token()):
+                    return "Invalid or expired CSRF token", 400
 
         with self.app.app_context():
             db.create_all()
@@ -127,7 +138,50 @@ class FlaskAdminInvoiceGeneratePdfHttpTest(unittest.TestCase):
         return {"Authorization": f"Basic {token}"}
 
     def _post(self, invoice_id, *, headers=None, json=None):
+        if headers == self._auth_header():
+            detail = self.client.get(f"/admin/invoices/details/?id={self.without_pdf_id}", headers=headers)
+            token = re.search(rb'name="csrf_token" value="([^"]+)"', detail.data)
+            if token:
+                headers = {**headers, "X-CSRF-Token": token.group(1).decode()}
         return self.client.post(self._url(invoice_id), headers=headers, json=json)
+
+    def test_detail_pdf_button_has_valid_csrf_and_missing_token_is_rejected(self):
+        headers = self._auth_header()
+        detail = self.client.get(f"/admin/invoices/details/?id={self.without_pdf_id}", headers=headers)
+        self.assertEqual(detail.status_code, 200)
+        self.assertIn(b"Generar PDF", detail.data)
+        token = re.search(rb'name="csrf_token" value="([^"]+)"', detail.data)
+        self.assertIsNotNone(token)
+        with patch("api.admin.generate_invoice_pdf") as generator:
+            rejected = self.client.post(self._url(self.without_pdf_id), headers=headers)
+        self.assertEqual(rejected.status_code, 400)
+        generator.assert_not_called()
+
+    def test_other_invoice_detail_actions_accept_only_protected_post(self):
+        headers = self._auth_header()
+        detail = self.client.get(f"/admin/invoices/details/?id={self.with_pdf_id}", headers=headers)
+        self.assertEqual(detail.status_code, 200)
+        actions = {
+            "record-accounting": "create_accounting_entry",
+            "send-email": "send_invoice_email_v2",
+            "generate-verifactu-record": "create_verifactu_registration_record",
+        }
+        for action, service in actions.items():
+            with self.subTest(action=action):
+                form = re.search(
+                    rb'<form[^>]+action="([^"]*' + action.encode() + rb'[^"]*)"[^>]*>\s*'
+                    rb'<input type="hidden" name="csrf_token" value="([^"]+)">',
+                    detail.data,
+                )
+                self.assertIsNotNone(form)
+                url, token = (part.decode() for part in form.groups())
+                with patch(f"api.admin.{service}", return_value=SimpleNamespace(created=True)) as handler:
+                    self.assertEqual(self.client.post(url, headers=headers).status_code, 400)
+                    handler.assert_not_called()
+                    self.assertEqual(self.client.post(url, data={"csrf_token": token, "extra": "x"}, headers=headers).status_code, 302)
+                    handler.assert_not_called()
+                    self.assertEqual(self.client.post(url, data={"csrf_token": token}, headers=headers).status_code, 302)
+                    handler.assert_called_once()
 
     def _flashes(self):
         with self.client.session_transaction() as session:
