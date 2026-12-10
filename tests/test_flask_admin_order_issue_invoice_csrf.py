@@ -3,6 +3,7 @@ import importlib.util
 import re
 import sys
 import unittest
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -19,7 +20,7 @@ if HAS_DEPS:
     from flask_admin import Admin
     import api.admin as admin_module
     from api.admin_csrf import submitted_admin_csrf_token, valid_admin_csrf_token
-    from api.models import Orders, db
+    from api.models import Cart, Categories, Orders, Products, Users, db
 
 
 @unittest.skipUnless(HAS_DEPS, "Flask-Admin test dependencies are not installed")
@@ -36,6 +37,7 @@ class OrderInvoiceCsrfTest(unittest.TestCase):
         db.init_app(self.app)
         admin = Admin(self.app, url="/admin")
         admin.add_view(admin_module.OrderAdminView(Orders, db.session))
+        admin.add_view(admin_module.CartAdminView(Cart, db.session))
 
         @self.app.before_request
         def protect_admin_writes():
@@ -49,8 +51,24 @@ class OrderInvoiceCsrfTest(unittest.TestCase):
             db.create_all()
             order = Orders(locator="TEST0001", total_amount=150, order_status="pendiente")
             db.session.add(order)
+            user = Users(email="synthetic@example.test", firstname="Demo")
+            category = Categories(nombre="Sintética", slug="synthetic")
+            db.session.add_all((user, category))
+            db.session.flush()
+            product = Products(
+                nombre="Reja sintética", descripcion="Solo pruebas", precio=150,
+                categoria_id=category.id,
+            )
+            db.session.add(product)
+            db.session.flush()
+            cart = Cart(
+                usuario_id=user.id, producto_id=product.id, precio_total=150,
+                added_at=datetime(2026, 12, 1, 12, 0),
+            )
+            db.session.add(cart)
             db.session.commit()
             self.order_id = order.id
+            self.cart_id = cart.id
         self.client = self.app.test_client()
         auth = base64.b64encode(b"test-admin:test-password").decode("ascii")
         self.headers = {"Authorization": f"Basic {auth}"}
@@ -94,6 +112,25 @@ class OrderInvoiceCsrfTest(unittest.TestCase):
         for form in re.finditer(r"'<form method=\"post\".*?'</form>'", source, re.S):
             with self.subTest(form=form.group(0)[:80]):
                 self.assertIn('name=\"csrf_token\"', form.group(0))
+
+    def test_cart_reminder_form_requires_token_and_reaches_mock_service(self):
+        listing = self.client.get("/admin/cart/", headers=self.headers)
+        self.assertEqual(listing.status_code, 200)
+        form = re.search(
+            rb'<form[^>]+action="([^"]*send-cart-reminder[^"]*)"[^>]*>\s*'
+            rb'<input type="hidden" name="csrf_token" value="([^"]+)">',
+            listing.data,
+        )
+        self.assertIsNotNone(form)
+        url, token = (value.decode() for value in form.groups())
+        with patch("api.admin.send_manual_cart_reminder") as send:
+            self.assertEqual(self.client.post(url, headers=self.headers).status_code, 400)
+            send.assert_not_called()
+            self.assertEqual(
+                self.client.post(url, data={"csrf_token": token}, headers=self.headers).status_code,
+                302,
+            )
+            send.assert_called_once()
 
 
 if __name__ == "__main__":
