@@ -223,7 +223,7 @@ export function mergeCheckoutDetailsWithUser(
   return mergedDetails;
 }
 
-export function loadStoredCheckoutDetails() {
+export function loadStoredCheckoutDetails(ownerId: number | null = null) {
   if (typeof window === "undefined") {
     return null;
   }
@@ -234,24 +234,34 @@ export function loadStoredCheckoutDetails() {
   }
 
   try {
-    const parsed = JSON.parse(rawValue) as Partial<CheckoutCustomerDetails> & {
-      CIF?: unknown;
-    };
-    return sanitizeCheckoutDetails(parsed);
+    const parsed = JSON.parse(rawValue) as { ownerId?: number | null; details?: CheckoutCustomerDetails };
+    if (parsed.details) {
+      if (parsed.ownerId !== ownerId) {
+        window.sessionStorage.removeItem(CHECKOUT_DETAILS_STORAGE_KEY);
+        return null;
+      }
+      return sanitizeCheckoutDetails(parsed.details);
+    }
+    // Legacy drafts have no verifiable owner and must not cross accounts.
+    if (ownerId !== null) {
+      window.sessionStorage.removeItem(CHECKOUT_DETAILS_STORAGE_KEY);
+      return null;
+    }
+    return sanitizeCheckoutDetails(parsed as Partial<CheckoutCustomerDetails>);
   } catch {
     window.sessionStorage.removeItem(CHECKOUT_DETAILS_STORAGE_KEY);
     return null;
   }
 }
 
-export function saveCheckoutDetails(details: CheckoutCustomerDetails) {
+export function saveCheckoutDetails(details: CheckoutCustomerDetails, ownerId: number | null = null) {
   if (typeof window === "undefined") {
     return;
   }
 
   window.sessionStorage.setItem(
     CHECKOUT_DETAILS_STORAGE_KEY,
-    JSON.stringify(sanitizeCheckoutDetails(details))
+    JSON.stringify({ ownerId, details: sanitizeCheckoutDetails(details) })
   );
 }
 

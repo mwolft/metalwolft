@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { PayPalMessages, PayPalScriptProvider } from "@paypal/react-paypal-js";
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { clearSession, getToken } from "@/lib/auth-client";
+import { clearSession, getStoredUser, getToken } from "@/lib/auth-client";
 import { CartClientError, getCart, getCartDeliveryEstimate, isSessionError } from "@/lib/cart-client";
 import { DeliveryEstimate } from "@/components/product/DeliveryEstimate";
 import type { DeliveryEstimate as DeliveryEstimateData } from "@/lib/delivery-estimate";
@@ -100,7 +100,7 @@ export function CartPaymentStep({ deliveryEstimate }: { deliveryEstimate?: Deliv
     setStatus("loading");
     setErrorMessage("");
 
-    const storedDetails = loadStoredCheckoutDetails();
+    const storedDetails = loadStoredCheckoutDetails(getStoredUser()?.id);
     const validation = storedDetails ? validateCheckoutDetails(storedDetails) : null;
 
     if (!validation?.isValid) {
