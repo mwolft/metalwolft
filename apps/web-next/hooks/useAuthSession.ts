@@ -12,6 +12,7 @@ import {
 } from "@/lib/auth-client";
 
 type AuthSession = {
+  token: string | null;
   user: AuthUser | null;
   isAuthenticated: boolean;
   isReady: boolean;
@@ -22,6 +23,7 @@ function readCurrentSession() {
   const user = getStoredUser();
 
   return {
+    token,
     user: token && user ? user : null,
     isAuthenticated: Boolean(token && user)
   };
@@ -29,6 +31,7 @@ function readCurrentSession() {
 
 export function useAuthSession() {
   const [session, setSession] = useState<AuthSession>({
+    token: null,
     user: null,
     isAuthenticated: false,
     isReady: false
