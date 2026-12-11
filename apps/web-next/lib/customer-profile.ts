@@ -39,7 +39,7 @@ export function buildCustomerProfileDraft(user: AuthUser): CustomerProfileDraft 
   return {
     firstname: valueOrEmpty(user.firstname),
     lastname: valueOrEmpty(user.lastname),
-    email: user.email,
+    email: user.email || "",
     phone: valueOrEmpty(user.phone),
     billing_address: valueOrEmpty(user.billing_address),
     billing_city: valueOrEmpty(user.billing_city),

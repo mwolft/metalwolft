@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { clearSession, getToken } from "@/lib/auth-client";
+import { clearSession, getToken, loadCustomerProfile, type AuthUser } from "@/lib/auth-client";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import {
   DesignServiceClientError,
@@ -44,9 +44,10 @@ function checkoutErrorMessage(error: unknown) {
 
 export function DesignServiceCheckoutView({ designRequestId }: DesignServiceCheckoutViewProps) {
   const router = useRouter();
-  const { user, isAuthenticated, isReady } = useAuthSession();
+  const { isAuthenticated, isReady } = useAuthSession();
   const [quote, setQuote] = useState<DesignServiceCheckoutQuote | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [customer, setCustomer] = useState<AuthUser | null>(null);
 
   useEffect(() => {
     if (!isReady || designRequestId === null) return;
@@ -64,6 +65,16 @@ export function DesignServiceCheckoutView({ designRequestId }: DesignServiceChec
     const controller = new AbortController();
     setQuote(null);
     setError(null);
+    setCustomer(null);
+    void loadCustomerProfile(token)
+      .then((profile) => {
+        if (!controller.signal.aborted && getToken() === token) setCustomer(profile);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && getToken() === token) {
+          setError("No hemos podido recuperar tus datos. Inténtalo de nuevo antes de pagar.");
+        }
+      });
     getDesignServiceCheckoutQuote(token, designRequestId, { signal: controller.signal })
       .then((nextQuote) => {
         if (!controller.signal.aborted) setQuote(nextQuote);
@@ -91,7 +102,7 @@ export function DesignServiceCheckoutView({ designRequestId }: DesignServiceChec
     );
   }
 
-  if (!isReady || !isAuthenticated || (!quote && !error)) {
+  if (!isReady || !isAuthenticated || ((!quote || !customer) && !error)) {
     return (
       <section className="mw-section mw-design-checkout-state" aria-live="polite">
         <h1>Preparando tu solicitud</h1>
@@ -100,7 +111,7 @@ export function DesignServiceCheckoutView({ designRequestId }: DesignServiceChec
     );
   }
 
-  if (error || !quote) {
+  if (error || !quote || !customer) {
     return (
       <section className="mw-section mw-design-checkout-state" aria-live="polite">
         <h1>No podemos preparar esta solicitud</h1>
@@ -130,7 +141,7 @@ export function DesignServiceCheckoutView({ designRequestId }: DesignServiceChec
           </ul>
           <section className="mw-design-checkout__contact" aria-label="Entrega del diseño">
             <h2>Entrega del diseño</h2>
-            <p>{user?.email || "Correo de contacto"}</p>
+            <p>{customer.email || "Correo de contacto"}</p>
             <p>Enviaremos el diseño terminado a este correo electrónico cuando esté listo.</p>
           </section>
         </div>
@@ -164,7 +175,7 @@ export function DesignServiceCheckoutView({ designRequestId }: DesignServiceChec
           router.replace(checkoutLoginHref(designRequestId));
         }}
         quote={quote}
-        user={user}
+        user={customer}
       />
     </section>
   );

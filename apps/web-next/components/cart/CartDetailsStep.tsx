@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { clearSession, getStoredUser, getToken, saveSession } from "@/lib/auth-client";
+import { clearSession, getStoredUser, getToken, loadCustomerProfile } from "@/lib/auth-client";
 import { CartClientError, getCart, isSessionError } from "@/lib/cart-client";
 import {
   buildCheckoutDetailsFromUser,
@@ -19,7 +19,6 @@ import {
   updateCheckoutDraftField,
   validateCheckoutDetails
 } from "@/lib/checkout-details";
-import { fetchCustomerProfile } from "@/lib/customer-profile-client";
 import {
   CheckoutClientError,
   type CheckoutQuote,
@@ -221,8 +220,8 @@ export function CartDetailsStep({
   }
 
   useEffect(() => {
-    const storedDetails = loadStoredCheckoutDetails();
     const storedUser = getStoredUser();
+    const storedDetails = loadStoredCheckoutDetails(storedUser?.id);
     setDetails(
       storedDetails
         ? mergeCheckoutDetailsWithUser(storedDetails, storedUser)
@@ -230,11 +229,11 @@ export function CartDetailsStep({
     );
 
     const token = getToken();
-    const profileRequest = new AbortController();
+    let active = true;
     if (token) {
-      void fetchCustomerProfile(token, profileRequest.signal)
+      void loadCustomerProfile(token)
         .then((profile) => {
-          saveSession(token, profile);
+          if (!active || getToken() !== token) return;
           setDetails((currentDetails) =>
             mergeCheckoutDetailsWithUser(
               currentDetails,
@@ -244,13 +243,13 @@ export function CartDetailsStep({
           );
         })
         .catch(() => {
-          // The cached profile remains a safe, non-blocking fallback for checkout.
+          // The customer can still complete the form when profile retrieval fails.
         });
     }
 
     void loadCheckout();
 
-    return () => profileRequest.abort();
+    return () => { active = false; };
   }, []);
 
   function handleDetailChange(event: ChangeEvent<HTMLInputElement>) {
@@ -395,7 +394,7 @@ export function CartDetailsStep({
       return;
     }
 
-    saveCheckoutDetails(validation.details);
+    saveCheckoutDetails(validation.details, getStoredUser()?.id);
     router.push("/cart?step=payment");
   }
 

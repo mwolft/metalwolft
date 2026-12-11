@@ -8,7 +8,7 @@ import {
   type ChangeEvent,
   type FormEvent
 } from "react";
-import { clearSession, getToken, saveSession } from "@/lib/auth-client";
+import { cacheCustomerProfile, clearPersonalCheckoutDraft, clearSession, getToken, loadCustomerProfile } from "@/lib/auth-client";
 import {
   buildCustomerProfileDraft,
   buildCustomerProfileUpdate,
@@ -20,13 +20,12 @@ import {
 } from "@/lib/customer-profile";
 import {
   CustomerProfileClientError,
-  fetchCustomerProfile,
   updateCustomerProfile,
   type CustomerProfile
 } from "@/lib/customer-profile-client";
-import { useAuthSession } from "@/hooks/useAuthSession";
 import { GoogleIdentityButton } from "@/components/auth/GoogleIdentityButton";
 import { AccountSecurity } from "@/components/account/AccountSecurity";
+import { useAuthSession } from "@/hooks/useAuthSession";
 
 function customerName(user: CustomerProfile | null) {
   const fullName = [user?.firstname, user?.lastname]
@@ -95,9 +94,9 @@ function ProfileField({
 
 export function AccountOverview() {
   const { user } = useAuthSession();
-  const [profile, setProfile] = useState<CustomerProfile | null>(user);
+  const [profile, setProfile] = useState<CustomerProfile | null>(null);
   const [draft, setDraft] = useState<CustomerProfileDraft | null>(
-    user ? buildCustomerProfileDraft(user) : null
+    null
   );
   const [errors, setErrors] = useState<CustomerProfileErrors>({});
   const [isEditing, setIsEditing] = useState(false);
@@ -109,11 +108,10 @@ export function AccountOverview() {
   } | null>(null);
 
   useEffect(() => {
-    if (user && !profile) {
-      setProfile(user);
-      setDraft(buildCustomerProfileDraft(user));
-    }
-  }, [profile, user]);
+    setProfile(null);
+    setDraft(null);
+    setFeedback(null);
+  }, [user?.id]);
 
   useEffect(() => {
     const token = getToken();
@@ -121,19 +119,17 @@ export function AccountOverview() {
       return;
     }
 
-    const request = new AbortController();
-    void fetchCustomerProfile(token, request.signal)
+    let active = true;
+    void loadCustomerProfile(token)
       .then((currentProfile) => {
-        saveSession(token, currentProfile);
+        if (!active || getToken() !== token) return;
         setProfile(currentProfile);
         if (!isEditingRef.current) {
           setDraft(buildCustomerProfileDraft(currentProfile));
         }
       })
       .catch((error) => {
-        if (error instanceof DOMException && error.name === "AbortError") {
-          return;
-        }
+        if (!active || getToken() !== token) return;
         if (error instanceof CustomerProfileClientError && error.status === 401) {
           clearSession();
           return;
@@ -144,8 +140,8 @@ export function AccountOverview() {
         });
       });
 
-    return () => request.abort();
-  }, []);
+    return () => { active = false; };
+  }, [user?.id]);
 
   function startEditing() {
     if (!profile) {
@@ -204,7 +200,8 @@ export function AccountOverview() {
         token,
         buildCustomerProfileUpdate(draft)
       );
-      saveSession(token, updatedProfile);
+      if (!cacheCustomerProfile(token, updatedProfile)) return;
+      clearPersonalCheckoutDraft();
       setProfile(updatedProfile);
       setDraft(buildCustomerProfileDraft(updatedProfile));
       isEditingRef.current = false;
@@ -232,7 +229,12 @@ export function AccountOverview() {
   if (!profile || !draft) {
     return (
       <section className="mw-account-card" aria-live="polite">
-        <p>Cargando tus datos...</p>
+        <p>{feedback?.message || "Cargando tus datos..."}</p>
+        {feedback?.type === "error" ? (
+          <button className="mw-button mw-button--secondary" onClick={() => window.location.reload()} type="button">
+            Reintentar
+          </button>
+        ) : null}
       </section>
     );
   }

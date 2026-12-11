@@ -85,7 +85,7 @@ assert.match(overviewSource, /"Guardar cambios"/);
 assert.match(overviewSource, />\s*Cancelar\s*</);
 assert.match(overviewSource, /readOnly type="email"/);
 assert.match(overviewSource, /updateCustomerProfile\(/);
-assert.match(overviewSource, /saveSession\(token, updatedProfile\)/);
+assert.match(overviewSource, /cacheCustomerProfile\(token, updatedProfile\)/);
 assert.match(overviewSource, /field="CIF"/);
 assert.match(overviewSource, /displayValue\(profile\.CIF\)/);
 assert.match(overviewSource, /setDraft\(buildCustomerProfileDraft\(profile\)\)/);

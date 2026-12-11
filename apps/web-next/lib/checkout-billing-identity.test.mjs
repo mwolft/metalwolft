@@ -169,6 +169,11 @@ assert.equal(restoredCompany.billing_type, "company");
 assert.equal(restoredCompany.legal_name, "CONSTRUCCIONES EJEMPLO SL");
 assert.equal(restoredCompany.tax_id, "B12345678");
 
+checkoutDetails.saveCheckoutDetails(company, 10);
+assert.equal(checkoutDetails.loadStoredCheckoutDetails(10).tax_id, "B12345678");
+assert.equal(checkoutDetails.loadStoredCheckoutDetails(11), null);
+assert.equal(storage.has(checkoutDetails.CHECKOUT_DETAILS_STORAGE_KEY), false);
+
 storage.set(
   checkoutDetails.CHECKOUT_DETAILS_STORAGE_KEY,
   JSON.stringify({
