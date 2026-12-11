@@ -1,5 +1,5 @@
 from flask import request, jsonify, Blueprint, send_file, send_from_directory, current_app, abort, Response
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import decode_token, get_jwt, jwt_required
 from api.models import db, Users, ExternalIdentity, Products, ProductImages, Categories, Subcategories, Orders, CheckoutSessions, OrderDetails, Favorites, Cart, Posts, Comments, Invoices, DeliveryEstimateConfig, AccountingEntry, DesignRequest, DesignRequestItem, DesignDeliverable
 from api.utils import (
     DEFAULT_CONFIGURATOR_SCREW_OPTION,
@@ -10,6 +10,7 @@ from api.utils import (
     serialize_configurator_configuration,
 )
 from api.jwt_utils import create_user_access_token, get_current_user_context as get_jwt_identity
+from api.customer_cookie_auth import clear_customer_access_cookie, maybe_set_login_cookie, set_customer_access_cookie
 from api.google_identity import GoogleIdentityError, verify_google_identity
 from sqlalchemy.exc import SQLAlchemyError
 import bcrypt
@@ -3050,7 +3051,61 @@ def login():
         "message": "Bienvenido",
         "access_token": access_token
     })
-    response.headers.add("Access-Control-Allow-Origin", "*")
+    maybe_set_login_cookie(response, user, access_token)
+    return response, 200
+
+
+def _customer_session_user():
+    context = get_jwt_identity()
+    user_id = context.get("user_id") if context else None
+    user = db.session.get(Users, user_id) if isinstance(user_id, int) else None
+    return user if user is not None and user.is_active is not False and not user.is_admin else None
+
+
+def _customer_session_payload(user):
+    return {
+        "authenticated": True,
+        "user": {"id": user.id, "firstname": user.firstname},
+        "csrf_token": get_jwt().get("csrf"),
+    }
+
+
+@api.route("/auth/session", methods=["GET"])
+@jwt_required(locations=["cookies"])
+def customer_session():
+    user = _customer_session_user()
+    if user is None:
+        return jsonify({"message": "Customer session unavailable."}), 401
+    return jsonify(_customer_session_payload(user)), 200
+
+
+@api.route("/auth/session/exchange", methods=["POST"])
+@jwt_required(locations=["headers"])
+def exchange_customer_session():
+    from api.customer_cookie_auth import may_issue_customer_cookie
+    if not may_issue_customer_cookie(current_app.config.get("APP_ENV", "production")):
+        return jsonify({"message": "Origin not allowed."}), 403
+    user = _customer_session_user()
+    if user is None:
+        return jsonify({"message": "Customer session unavailable."}), 401
+    original_exp = get_jwt()["exp"]
+    remaining = original_exp - int(datetime.now(timezone.utc).timestamp())
+    if remaining <= 1:
+        return jsonify({"message": "Access token expired."}), 401
+    cookie_token = create_user_access_token(user, expires_delta=timedelta(seconds=remaining - 1))
+    cookie_claims = decode_token(cookie_token)
+    if cookie_claims["exp"] > original_exp:
+        return jsonify({"message": "Access token expiry invalid."}), 401
+    response = jsonify({"authenticated": True, "user": {"id": user.id, "firstname": user.firstname}, "csrf_token": cookie_claims["csrf"]})
+    set_customer_access_cookie(response, cookie_token, cookie_claims["exp"])
+    return response, 200
+
+
+@api.route("/auth/session/logout", methods=["POST"])
+@jwt_required(locations=["cookies"])
+def logout_customer_session():
+    response = jsonify({"authenticated": False})
+    clear_customer_access_cookie(response)
     return response, 200
 
 
@@ -3103,10 +3158,13 @@ def google_login():
         except Exception:
             current_app.logger.warning("No se pudo enviar el email de bienvenida de Google.")
 
-    return jsonify({
+    access_token = create_user_access_token(user, expires_delta=timedelta(hours=24))
+    response = jsonify({
         "results": user.serialize(),
-        "access_token": create_user_access_token(user, expires_delta=timedelta(hours=24)),
-    }), 200
+        "access_token": access_token,
+    })
+    maybe_set_login_cookie(response, user, access_token)
+    return response, 200
 
 
 @api.route("/auth/google/link", methods=["GET", "POST"])
@@ -3269,6 +3327,7 @@ def signup():
         "access_token": access_token
     })
     response.headers.add("Access-Control-Allow-Origin", "*")
+    maybe_set_login_cookie(response, user, access_token)
     return response, 201
 
 

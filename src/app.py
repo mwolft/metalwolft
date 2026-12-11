@@ -20,6 +20,7 @@ from api.routes import api
 from api.admin import setup_admin, _admin_credentials_valid
 from api.admin_csrf import submitted_admin_csrf_token, valid_admin_csrf_token
 from api.cors_policy import apply_cors_policy
+from api.customer_cookie_auth import configure_customer_cookie_auth
 from api.commands import setup_commands
 from api.models import db
 from api.seo_routes import seo_bp
@@ -232,6 +233,7 @@ db.init_app(app)
 # 7) JWT
 app.config["JWT_SECRET_KEY"] = jwt_signing_key
 app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(hours=24)
+configure_customer_cookie_auth(app, env)
 jwt_manager = JWTManager(app)
 register_credential_revocation(jwt_manager)
 
