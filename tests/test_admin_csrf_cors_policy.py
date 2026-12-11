@@ -122,7 +122,8 @@ class CorsPolicyTest(unittest.TestCase):
         rejected = self.client.get("/api/cart", headers={"Origin": "https://untrusted.example"})
         self.assertEqual(allowed.headers.get("Access-Control-Allow-Origin"), "https://www.metalwolft.com")
         self.assertNotIn("Access-Control-Allow-Origin", rejected.headers)
-        self.assertNotIn("Access-Control-Allow-Credentials", allowed.headers)
+        self.assertEqual(allowed.headers.get("Access-Control-Allow-Credentials"), "true")
+        self.assertNotIn("Access-Control-Allow-Credentials", rejected.headers)
 
     def test_preflight_admin_and_webhook_have_no_cors(self):
         headers = {"Origin": "https://www.metalwolft.com", "Access-Control-Request-Method": "POST"}

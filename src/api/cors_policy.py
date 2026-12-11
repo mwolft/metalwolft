@@ -14,8 +14,24 @@ PUBLIC_READ_PREFIXES = (
     "/api/category/", "/api/posts/",
 )
 WEBHOOK_PATHS = frozenset({"/api/webhook", "/api/paypal/webhook"})
-ALLOWED_HEADERS = "Content-Type, Authorization, Idempotency-Key"
+ALLOWED_HEADERS = "Content-Type, Authorization, Idempotency-Key, X-CSRF-TOKEN"
 ALLOWED_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+COOKIE_CLIENT_PATHS = frozenset({
+    "/api/login", "/api/signup", "/api/auth/google", "/api/auth/google/link",
+    "/api/auth/change-password", "/api/me", "/api/create-payment-intent",
+    "/api/orders", "/api/checkout/quote", "/api/checkout/status",
+    "/api/paypal/create-order", "/api/paypal/capture-order",
+    "/api/cart/budget/pdf", "/api/customer-photos",
+})
+COOKIE_CLIENT_PREFIXES = (
+    "/api/auth/session", "/api/cart/", "/api/customer/orders/",
+    "/api/design-requests/", "/api/favorites/", "/api/customer-photos/",
+)
+
+
+def is_cookie_client_path(path):
+    return (path in COOKIE_CLIENT_PATHS or path in {"/api/cart", "/api/customer/orders", "/api/design-requests", "/api/favorites"}
+            or any(path.startswith(prefix) for prefix in COOKIE_CLIENT_PREFIXES))
 
 
 def allowed_browser_origins(environment):
@@ -65,6 +81,8 @@ def apply_cors_policy(response, environment):
     elif origin in allowed_browser_origins(environment):
         response.headers["Access-Control-Allow-Origin"] = origin
         response.vary.add("Origin")
+        if is_cookie_client_path(path):
+            response.headers["Access-Control-Allow-Credentials"] = "true"
     else:
         return response
 
