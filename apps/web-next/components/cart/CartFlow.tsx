@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import { CartDetailsStep } from "@/components/cart/CartDetailsStep";
 import { CartView } from "@/components/cart/CartView";
 import { DeliveryEstimate } from "@/components/product/DeliveryEstimate";
-import { getToken } from "@/lib/auth-client";
+import { useAuthSession } from "@/hooks/useAuthSession";
 import {
   getCartDeliveryEstimate,
   subscribeToCartSnapshotChanges
@@ -35,6 +35,7 @@ const steps: Array<{ id: CartStep; label: string }> = [
 ];
 
 export function CartFlow({ deliveryEstimate }: { deliveryEstimate: DeliveryEstimateData | null }) {
+  const { token } = useAuthSession();
   const searchParams = useSearchParams();
   const currentStep = normalizeStep(searchParams.get("step"));
   const [contextualEstimate, setContextualEstimate] = useState<DeliveryEstimateData | null>(
@@ -42,7 +43,7 @@ export function CartFlow({ deliveryEstimate }: { deliveryEstimate: DeliveryEstim
   );
 
   useEffect(() => {
-    const token = getToken();
+    setContextualEstimate(deliveryEstimate);
     if (!token) {
       return;
     }
@@ -60,10 +61,11 @@ export function CartFlow({ deliveryEstimate }: { deliveryEstimate: DeliveryEstim
     };
 
     void refreshEstimate();
-    return subscribeToCartSnapshotChanges(() => {
+    const unsubscribe = subscribeToCartSnapshotChanges(() => {
       void refreshEstimate();
     });
-  }, []);
+    return () => { isActive = false; unsubscribe(); };
+  }, [deliveryEstimate, token]);
 
   const contextualDeliveryEstimate = (
     <DeliveryEstimate estimate={contextualEstimate} variant="compact" />
@@ -87,9 +89,9 @@ export function CartFlow({ deliveryEstimate }: { deliveryEstimate: DeliveryEstim
       </nav>
 
       {currentStep === "details" ? (
-        <CartDetailsStep deliveryEstimate={contextualDeliveryEstimate} />
+        <CartDetailsStep key={token ?? "anonymous"} deliveryEstimate={contextualDeliveryEstimate} />
       ) : currentStep === "payment" ? (
-        <CartPaymentStep deliveryEstimate={contextualEstimate} />
+        <CartPaymentStep key={token ?? "anonymous"} deliveryEstimate={contextualEstimate} />
       ) : (
         <CartView deliveryEstimate={contextualDeliveryEstimate} />
       )}

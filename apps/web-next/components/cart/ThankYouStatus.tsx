@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clearSession, getToken } from "@/lib/auth-client";
+import { loadCheckoutRecoveryIdentifiers, saveCheckoutRecoveryIdentifiers } from "@/lib/checkout-recovery";
 import {
   getCheckoutStatus,
   isCheckoutSessionError,
@@ -12,6 +13,7 @@ import {
 import { clearStoredCheckoutDiscountCode } from "@/lib/checkout-discount";
 import { ThankYouPurchaseEvent } from "@/components/analytics/ThankYouPurchaseEvent";
 import { MetalSpinner } from "@/components/ui/MetalSpinner";
+import { useAuthSession } from "@/hooks/useAuthSession";
 
 const MAX_STATUS_POLLS = 8;
 const STATUS_POLL_DELAY_MS = 3000;
@@ -29,28 +31,19 @@ function formatCurrency(value: number | null | undefined) {
   }).format(value);
 }
 
-function readStoredCheckoutIdentifier() {
-  if (typeof window === "undefined") {
-    return {
-      checkoutToken: null,
-      paymentIntentId: null
-    };
-  }
-
-  return {
-    checkoutToken: window.sessionStorage.getItem("lastCheckoutToken"),
-    paymentIntentId: window.sessionStorage.getItem("lastPaymentIntentId")
-  };
+function readStoredCheckoutIdentifier(activeToken: string | null) {
+  return loadCheckoutRecoveryIdentifiers(activeToken);
 }
 
 export function ThankYouStatus() {
+  const { token: activeToken } = useAuthSession();
   const searchParams = useSearchParams();
   const pollCountRef = useRef(0);
   const [statusData, setStatusData] = useState<CheckoutStatusResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const identifiers = useMemo(() => {
-    const stored = readStoredCheckoutIdentifier();
+    const stored = readStoredCheckoutIdentifier(activeToken);
     return {
       checkoutToken:
         searchParams.get("checkout_token") ||
@@ -58,23 +51,11 @@ export function ThankYouStatus() {
         stored.checkoutToken,
       paymentIntentId: searchParams.get("payment_intent_id") || stored.paymentIntentId
     };
-  }, [searchParams]);
+  }, [searchParams, activeToken]);
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-
-    if (identifiers.checkoutToken) {
-      window.sessionStorage.setItem("lastCheckoutToken", identifiers.checkoutToken);
-    }
-
-    if (identifiers.paymentIntentId) {
-      window.sessionStorage.setItem("lastPaymentIntentId", identifiers.paymentIntentId);
-    }
-  }, [identifiers.checkoutToken, identifiers.paymentIntentId]);
-
-  useEffect(() => {
+    setStatusData(null);
+    setIsLoading(true);
     let isCancelled = false;
     let timeoutId: number | null = null;
 
@@ -106,6 +87,10 @@ export function ThankYouStatus() {
       try {
         const nextStatus = await getCheckoutStatus(token, identifiers);
         if (isCancelled) return;
+
+        if (nextStatus.state !== "not_found") {
+          saveCheckoutRecoveryIdentifiers(identifiers.checkoutToken, identifiers.paymentIntentId);
+        }
 
         setStatusData(nextStatus);
         setIsLoading(false);
@@ -147,7 +132,7 @@ export function ThankYouStatus() {
         window.clearTimeout(timeoutId);
       }
     };
-  }, [identifiers]);
+  }, [activeToken, identifiers]);
 
   useEffect(() => {
     if (statusData?.state === "confirmed" && (statusData.order_id || statusData.order?.id)) {
@@ -236,12 +221,13 @@ export function ThankYouStatus() {
   }
 
   if (statusData?.state === "auth_required") {
+    const returnPath = `/thank-you${searchParams.toString() ? `?${searchParams}` : ""}`;
     return (
       <ThankYouState
         title="Necesitamos confirmar tu sesión"
         description={statusData.message}
       >
-        <Link className="mw-button mw-button--primary" href="/login?next=/thank-you">
+        <Link className="mw-button mw-button--primary" href={`/login?next=${encodeURIComponent(returnPath)}`}>
           Iniciar sesión
         </Link>
       </ThankYouState>

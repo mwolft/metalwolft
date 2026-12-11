@@ -63,3 +63,12 @@ test("logout removes personal draft but preserves payment recovery identifiers",
   assert.equal(session.get("lastCheckoutToken"), "synthetic-payment-id");
   assert.equal(auth.getToken(), null);
 });
+
+test("cart steps remount when another tab changes the active token", () => {
+  const hook = readFileSync(new URL("../hooks/useAuthSession.ts", import.meta.url), "utf8");
+  const flow = readFileSync(new URL("../components/cart/CartFlow.tsx", import.meta.url), "utf8");
+  assert.match(hook, /event\.key === CUSTOMER_TOKEN_STORAGE_KEY/);
+  assert.match(flow, /const \{ token \} = useAuthSession\(\)/);
+  assert.match(flow, /<CartDetailsStep key=\{token \?\? "anonymous"\}/);
+  assert.match(flow, /<CartPaymentStep key=\{token \?\? "anonymous"\}/);
+});

@@ -4,6 +4,7 @@ import { PayPalButtons } from "@paypal/react-paypal-js";
 import { useRef, useState, type ComponentProps } from "react";
 import { useRouter } from "next/navigation";
 import { getToken } from "@/lib/auth-client";
+import { saveCheckoutRecoveryIdentifiers } from "@/lib/checkout-recovery";
 import {
   CheckoutClientError,
   capturePayPalOrder,
@@ -59,11 +60,7 @@ function hasQuoteChanged(left: CheckoutQuote, right: CheckoutQuote) {
 }
 
 function persistCheckoutContext(checkoutToken: string | null) {
-  if (typeof window === "undefined" || !checkoutToken) {
-    return;
-  }
-
-  window.sessionStorage.setItem("lastCheckoutToken", checkoutToken);
+  saveCheckoutRecoveryIdentifiers(checkoutToken);
 }
 
 function buildThankYouUrl(checkoutToken: string | null) {

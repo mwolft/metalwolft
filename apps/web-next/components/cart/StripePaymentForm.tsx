@@ -4,6 +4,7 @@ import { CardElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { getToken } from "@/lib/auth-client";
+import { saveCheckoutRecoveryIdentifiers } from "@/lib/checkout-recovery";
 import {
   CheckoutClientError,
   createStripePaymentIntent,
@@ -43,17 +44,7 @@ function createIdempotencyKey() {
 }
 
 function persistCheckoutContext(paymentIntentId: string | null, checkoutToken: string | null) {
-  if (typeof window === "undefined") {
-    return;
-  }
-
-  if (paymentIntentId) {
-    window.sessionStorage.setItem("lastPaymentIntentId", paymentIntentId);
-  }
-
-  if (checkoutToken) {
-    window.sessionStorage.setItem("lastCheckoutToken", checkoutToken);
-  }
+  saveCheckoutRecoveryIdentifiers(checkoutToken, paymentIntentId);
 }
 
 function buildThankYouUrl(paymentIntentId: string | null, checkoutToken: string | null) {
