@@ -61,10 +61,14 @@ export function HeaderAccountMenu({ variant = "desktop", onNavigate }: HeaderAcc
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     const shouldRedirect = isProtectedAfterLogout();
-
-    logout();
+    try {
+      await logout();
+    } catch {
+      window.alert("No se pudo cerrar la sesión. Inténtalo de nuevo.");
+      return;
+    }
     closeMenu(false);
     onNavigate?.();
 

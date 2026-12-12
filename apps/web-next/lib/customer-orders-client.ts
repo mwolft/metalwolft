@@ -1,4 +1,5 @@
 import { getApiBaseUrl } from "@/lib/api";
+import { authenticatedFetch } from "@/lib/auth-client";
 import { formatCivilDateEs } from "@/lib/delivery-estimate";
 
 export type CustomerOrderStatus = {
@@ -395,7 +396,7 @@ async function requestCustomerOrders<T>(
     throw new CustomerOrdersClientError("Necesitas iniciar sesión para ver tus pedidos.", 401);
   }
 
-  const response = await fetch(customerOrdersApiUrl(path), {
+  const response = await authenticatedFetch(customerOrdersApiUrl(path), token, {
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${token}`
@@ -493,7 +494,7 @@ export async function fetchCustomerOrderInvoicePdf(
     throw new CustomerOrdersClientError("Necesitas iniciar sesión para descargar la factura.", 401);
   }
 
-  const response = await fetch(customerOrdersApiUrl(`/api/customer/orders/${orderId}/invoice`), {
+  const response = await authenticatedFetch(customerOrdersApiUrl(`/api/customer/orders/${orderId}/invoice`), token, {
     headers: {
       Accept: "application/pdf",
       Authorization: `Bearer ${token}`
@@ -531,7 +532,7 @@ export async function fetchCustomerOrderDesignResult(
     throw new CustomerOrdersClientError("Necesitas iniciar sesión para descargar el diseño.", 401);
   }
 
-  const response = await fetch(customerOrdersApiUrl(`/api/customer/orders/${orderId}/design-result`), {
+  const response = await authenticatedFetch(customerOrdersApiUrl(`/api/customer/orders/${orderId}/design-result`), token, {
     headers: {
       Accept: "application/pdf,image/jpeg,image/png,application/zip",
       Authorization: `Bearer ${token}`
@@ -566,7 +567,7 @@ export async function fetchCustomerDesignFile(token: string, orderId: number, fi
   if (!token) {
     throw new CustomerOrdersClientError("Necesitas iniciar sesión para abrir el diseño.", 401);
   }
-  const response = await fetch(customerOrdersApiUrl(`/api/customer/orders/${orderId}/design-files/${file.id}`), {
+  const response = await authenticatedFetch(customerOrdersApiUrl(`/api/customer/orders/${orderId}/design-files/${file.id}`), token, {
     headers: { Authorization: `Bearer ${token}` }
   }).catch(() => {
     throw new CustomerOrdersClientError("No se pudo conectar con la API de pedidos.", 0);

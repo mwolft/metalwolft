@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   CUSTOMER_TOKEN_STORAGE_KEY,
+  CUSTOMER_SESSION_STORAGE_KEY,
   CUSTOMER_USER_STORAGE_KEY,
-  clearSession,
+  logoutSession,
   getStoredUser,
   getToken,
   subscribeToAuthSessionChanges,
+  restoreSession,
   type AuthUser
 } from "@/lib/auth-client";
 
@@ -44,28 +46,33 @@ export function useAuthSession() {
     });
   }, []);
 
-  const logout = useCallback(() => {
-    clearSession();
+  const logout = useCallback(async () => {
+    await logoutSession();
     refreshSession();
   }, [refreshSession]);
 
   useEffect(() => {
-    refreshSession();
+    let active = true;
+    void restoreSession().finally(() => {
+      if (active) refreshSession();
+    });
 
     const unsubscribe = subscribeToAuthSessionChanges(refreshSession);
     const handleStorage = (event: StorageEvent) => {
       if (
         event.key === CUSTOMER_TOKEN_STORAGE_KEY ||
+        event.key === CUSTOMER_SESSION_STORAGE_KEY ||
         event.key === CUSTOMER_USER_STORAGE_KEY ||
         event.key === null
       ) {
-        refreshSession();
+        void restoreSession().finally(refreshSession);
       }
     };
 
     window.addEventListener("storage", handleStorage);
 
     return () => {
+      active = false;
       unsubscribe();
       window.removeEventListener("storage", handleStorage);
     };

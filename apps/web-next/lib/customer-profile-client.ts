@@ -1,4 +1,5 @@
 import { getApiBaseUrl } from "@/lib/api";
+import { authenticatedFetch } from "@/lib/auth-client";
 import type { AuthUser } from "@/lib/auth-client";
 import type {
   CustomerProfileEditableField,
@@ -82,7 +83,7 @@ async function requestCustomerProfile(
 
   let response: Response;
   try {
-    response = await fetch(`${getApiBaseUrl()}/api/me`, {
+    response = await authenticatedFetch(`${getApiBaseUrl()}/api/me`, token, {
       ...init,
       headers: {
         Accept: "application/json",
