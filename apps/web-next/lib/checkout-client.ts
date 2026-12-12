@@ -1,4 +1,5 @@
 import type { DeliveryEstimate } from "@/lib/delivery-estimate";
+import { authenticatedFetch } from "@/lib/auth-client";
 
 const CLIENT_LOCAL_API_URL = "http://127.0.0.1:3001";
 
@@ -216,7 +217,7 @@ export function isCheckoutSessionError(error: unknown) {
 }
 
 export async function getCheckoutQuote(token: string, input: CheckoutQuoteInput = {}) {
-  const response = await fetch(checkoutApiUrl("/api/checkout/quote"), {
+  const response = await authenticatedFetch(checkoutApiUrl("/api/checkout/quote"), token, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -244,7 +245,7 @@ export async function getCheckoutQuote(token: string, input: CheckoutQuoteInput 
 }
 
 async function requestCheckout<T>(token: string, path: string, init: RequestInit = {}) {
-  const response = await fetch(checkoutApiUrl(path), {
+  const response = await authenticatedFetch(checkoutApiUrl(path), token, {
     ...init,
     headers: {
       "Content-Type": "application/json",

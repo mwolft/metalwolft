@@ -1,4 +1,5 @@
 import { parseDeliveryEstimate, type DeliveryEstimate } from "@/lib/delivery-estimate";
+import { authenticatedFetch } from "@/lib/auth-client";
 
 export type CartItem = {
   id: number;
@@ -136,7 +137,7 @@ function hasCartItems(payload: unknown): payload is { items: CartItem[] } {
 }
 
 async function requestCart<T>(token: string, path: string, init: RequestInit = {}) {
-  const response = await fetch(cartApiUrl(path), {
+  const response = await authenticatedFetch(cartApiUrl(path), token, {
     ...init,
     headers: {
       "Content-Type": "application/json",

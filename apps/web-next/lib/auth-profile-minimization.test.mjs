@@ -9,6 +9,9 @@ const output = ts.transpileModule(source, {
 }).outputText.replace(
   'import("@/lib/customer-profile-client")',
   'Promise.resolve({ fetchCustomerProfile: globalThis.mockProfileFetch })'
+).replace(
+  'import { getApiBaseUrl } from "@/lib/api";',
+  'const getApiBaseUrl = () => "https://api.example.test";'
 );
 const auth = await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
 const local = new Map();
@@ -47,12 +50,17 @@ test("profile requests are shared and stale account responses cannot be cached",
   await Promise.resolve();
   assert.equal(requests, 1);
   session.set("mw_checkout_customer_details", "personal draft");
-  auth.saveSession("token-b", { id: 2, firstname: "Bea", email: "bea@example.test" });
+  globalThis.fetch = async () => Response.json({
+    authenticated: true, user: { id: 2, firstname: "Bea" }, csrf_token: "csrf-bea"
+  });
+  await auth.saveSession("token-b", { id: 2, firstname: "Bea", email: "bea@example.test" });
   resolveFirst({ id: 1, firstname: "Ana", email: "ana@example.test" });
   await assert.rejects(first, /sesión ha cambiado/);
   assert.equal(auth.getStoredUser().id, 2);
   assert.equal(session.has("mw_checkout_customer_details"), false);
   assert.deepEqual(JSON.parse(local.get(auth.CUSTOMER_USER_STORAGE_KEY)), { id: 2, firstname: "Bea" });
+  assert.equal(local.has(auth.CUSTOMER_TOKEN_STORAGE_KEY), false);
+  assert.match(auth.getToken(), /^cookie:/);
 });
 
 test("logout removes personal draft but preserves payment recovery identifiers", () => {

@@ -1,4 +1,5 @@
 import type { DesignServiceDraftItem } from "@/lib/design-service-draft";
+import { authenticatedFetch } from "@/lib/auth-client";
 
 const CLIENT_LOCAL_API_URL = "http://127.0.0.1:3001";
 
@@ -253,7 +254,7 @@ export async function createDesignServiceRequest(
   options: RequestOptions = {}
 ) {
   const fetcher = options.fetcher ?? fetch;
-  const response = await fetcher(`${designServiceApiUrl(options.apiBaseUrl)}/api/design-requests`, {
+  const response = await authenticatedFetch(`${designServiceApiUrl(options.apiBaseUrl)}/api/design-requests`, token, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -262,7 +263,7 @@ export async function createDesignServiceRequest(
     },
     body: JSON.stringify({ items: quoteRequestItems(items) }),
     signal: options.signal
-  }).catch(() => {
+  }, fetcher).catch(() => {
     throw new DesignServiceClientError(
       "No se pudo conectar con el servicio de diseño previo.",
       "network"
@@ -301,13 +302,15 @@ export async function getDesignServiceCheckoutQuote(
   const fetcher = options.fetcher ?? fetch;
   let response: Response;
   try {
-    response = await fetcher(
+    response = await authenticatedFetch(
       `${designServiceApiUrl(options.apiBaseUrl)}/api/design-requests/${designRequestId}/checkout-quote`,
+      token,
       {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
         signal: options.signal
-      }
+      },
+      fetcher
     );
   } catch {
     throw new DesignServiceClientError(
@@ -340,7 +343,7 @@ async function requestPrivateDesignService<T>(
   const fetcher = options.fetcher ?? fetch;
   let response: Response;
   try {
-    response = await fetcher(`${designServiceApiUrl(options.apiBaseUrl)}${path}`, {
+    response = await authenticatedFetch(`${designServiceApiUrl(options.apiBaseUrl)}${path}`, token, {
       method: body === undefined ? "GET" : "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -348,7 +351,7 @@ async function requestPrivateDesignService<T>(
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: options.signal
-    });
+    }, fetcher);
   } catch {
     throw new DesignServiceClientError("No se pudo conectar con el pago del diseño previo.", "network");
   }
