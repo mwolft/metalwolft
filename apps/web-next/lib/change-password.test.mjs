@@ -23,7 +23,8 @@ assert.match(passwordChangeError(429), /Demasiados intentos/);
 const form = readFileSync(new URL("../components/account/AccountSecurity.tsx", import.meta.url), "utf8");
 const profile = readFileSync(new URL("./customer-profile-client.ts", import.meta.url), "utf8");
 const profileOutput = ts.transpileModule(
-  profile.replace('import { getApiBaseUrl } from "@/lib/api";', ""),
+  profile.replace('import { getApiBaseUrl } from "@/lib/api";', "")
+    .replace('import { authenticatedFetch } from "@/lib/auth-client";', ""),
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }
 ).outputText;
 const { parseCustomerProfile } = await import(

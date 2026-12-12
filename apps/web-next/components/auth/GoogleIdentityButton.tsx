@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Script from "next/script";
 import { useRouter } from "next/navigation";
 import { getApiBaseUrl } from "@/lib/api";
-import { getSafeInternalPath, getToken, saveSession, type AuthUser } from "@/lib/auth-client";
+import { authenticatedFetch, getSafeInternalPath, getToken, saveSession, type AuthUser } from "@/lib/auth-client";
 
 type GoogleClient = {
   accounts: { id: {
@@ -37,7 +37,7 @@ export function GoogleIdentityButton({ mode, nextPath }: GoogleIdentityButtonPro
     const token = getToken();
     if (!token) return;
     let active = true;
-    void fetch(`${getApiBaseUrl()}/api/auth/google/link`, {
+    void authenticatedFetch(`${getApiBaseUrl()}/api/auth/google/link`, token, {
       headers: { Authorization: `Bearer ${token}` }
     }).then(async (response) => {
       if (!response.ok) throw new Error("No se pudo comprobar la vinculación.");
@@ -74,14 +74,19 @@ export function GoogleIdentityButton({ mode, nextPath }: GoogleIdentityButtonPro
         }
         busyRef.current = true;
         setBusy(true);
-        void fetch(`${getApiBaseUrl()}/api/auth/google${mode === "link" ? "/link" : ""}`, {
+        void (token ? authenticatedFetch(`${getApiBaseUrl()}/api/auth/google/link`, token, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {})
+            Authorization: `Bearer ${token}`
           },
           body: JSON.stringify({ credential, ...(mode === "link" ? { password: passwordRef.current } : {}) })
-        })
+        }) : fetch(`${getApiBaseUrl()}/api/auth/google`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ credential })
+        }))
           .then(async (response) => {
             const payload = (await response.json().catch(() => null)) as {
               message?: string;
@@ -96,7 +101,7 @@ export function GoogleIdentityButton({ mode, nextPath }: GoogleIdentityButtonPro
               return;
             }
             if (!payload?.access_token || !payload.results) throw new Error("Respuesta de acceso inválida.");
-            saveSession(payload.access_token, payload.results);
+            await saveSession(payload.access_token, payload.results);
             router.replace(getSafeInternalPath(nextPath));
           })
           .catch((error: unknown) => {

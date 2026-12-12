@@ -33,8 +33,13 @@ export function AccountShell({ children }: PropsWithChildren) {
     }
   }, [isAuthenticated, isReady, pathname, router]);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    try {
+      await logout();
+    } catch {
+      window.alert("No se pudo cerrar la sesión. Inténtalo de nuevo.");
+      return;
+    }
     router.replace(loginHref("/mi-cuenta"));
   };
 

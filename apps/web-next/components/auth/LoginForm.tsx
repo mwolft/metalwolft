@@ -41,6 +41,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
     try {
       const response = await fetch(`${getApiBaseUrl()}/api/login`, {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json"
         },
@@ -62,7 +63,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
         throw new Error("Respuesta de login inválida. Inténtalo de nuevo.");
       }
 
-      saveSession(payload.access_token, payload.results);
+      await saveSession(payload.access_token, payload.results);
       const destination = getSafeInternalPath(nextPath);
 
       setFeedback({

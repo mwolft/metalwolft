@@ -1,4 +1,5 @@
 import { CartClientError } from "@/lib/cart-client";
+import { authenticatedFetch } from "@/lib/auth-client";
 
 const CLIENT_LOCAL_API_URL = "http://127.0.0.1:3001";
 
@@ -35,7 +36,7 @@ function filenameFromDisposition(value: string | null) {
 }
 
 export async function downloadCartBudget(token: string, discountCode: string | null) {
-  const response = await fetch(budgetApiUrl("/api/cart/budget/pdf"), {
+  const response = await authenticatedFetch(budgetApiUrl("/api/cart/budget/pdf"), token, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

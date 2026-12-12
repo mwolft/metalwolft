@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
-import { clearSession, getToken } from "@/lib/auth-client";
+import { authenticatedFetch, clearSession, getToken } from "@/lib/auth-client";
 import { getApiBaseUrl } from "@/lib/api";
 import { CHANGE_PASSWORD_PATH, passwordChangeError, validatePasswordChange } from "@/lib/change-password";
 
@@ -34,7 +34,7 @@ export function AccountSecurity({ hasPassword }: { hasPassword?: boolean }) {
     submitting.current = true;
     setBusy(true);
     try {
-      const response = await fetch(`${getApiBaseUrl()}${CHANGE_PASSWORD_PATH}`, {
+      const response = await authenticatedFetch(`${getApiBaseUrl()}${CHANGE_PASSWORD_PATH}`, token, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ current_password: current, new_password: next })

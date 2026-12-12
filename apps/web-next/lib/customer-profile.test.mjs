@@ -78,7 +78,7 @@ assert.equal(invalidPhone.isValid, false);
 assert.match(invalidPhone.errors.phone, /50 caracteres/);
 
 assert.match(authSource, /phone\?: string \| null/);
-assert.match(clientSource, /fetch\(`\$\{getApiBaseUrl\(\)\}\/api\/me`/);
+assert.match(clientSource, /authenticatedFetch\(`\$\{getApiBaseUrl\(\)\}\/api\/me`/);
 assert.match(clientSource, /method: "PATCH"/);
 assert.match(overviewSource, />\s*Editar datos\s*</);
 assert.match(overviewSource, /"Guardar cambios"/);

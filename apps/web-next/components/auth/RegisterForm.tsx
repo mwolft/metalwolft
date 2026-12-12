@@ -50,6 +50,7 @@ export function RegisterForm({ nextPath }: RegisterFormProps) {
     try {
       const response = await fetch(`${getApiBaseUrl()}/api/signup`, {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json"
         },
@@ -67,7 +68,7 @@ export function RegisterForm({ nextPath }: RegisterFormProps) {
         throw new Error("Respuesta de registro inválida. Inténtalo de nuevo.");
       }
 
-      saveSession(payload.access_token, payload.results);
+      await saveSession(payload.access_token, payload.results);
       const destination = getSafeInternalPath(nextPath);
 
       setFeedback({

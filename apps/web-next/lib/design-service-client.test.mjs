@@ -1,12 +1,26 @@
 import assert from "node:assert/strict";
-import {
+import { readFileSync } from "node:fs";
+import ts from "typescript";
+
+globalThis.mockAuthenticatedFetch = (url, token, init, fetcher = fetch) => fetcher(url, {
+  ...init,
+  headers: { ...init.headers, Authorization: `Bearer ${token}` }
+});
+const source = readFileSync(new URL("./design-service-client.ts", import.meta.url), "utf8");
+const output = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
+}).outputText.replace(
+  'import { authenticatedFetch } from "@/lib/auth-client";',
+  'const authenticatedFetch = globalThis.mockAuthenticatedFetch;'
+);
+const {
   DesignServiceClientError,
   createDesignServiceStripePaymentIntent,
   createDesignServiceRequest,
   getDesignServiceConfirmation,
   getDesignServiceCheckoutQuote,
   requestDesignServiceQuote
-} from "./design-service-client.ts";
+} = await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
 
 const items = [
   { product_id: 7, width_cm: 200, height_cm: 120 },
