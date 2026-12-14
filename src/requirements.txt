@@ -33,7 +33,7 @@ pillow==13.0.0
 psycopg2-binary==2.9.6
 pycparser==2.22
 pydyf==0.11.0
-pypdf==6.10.0
+pypdf==7.2.0
 PyJWT[crypto]==2.15.0
 pyphen==0.16.0
 python-dotenv==1.0.1

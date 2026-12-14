@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "2b9d309b19a6eeb890907a856c1c74dfac57143e538d0111805afb7ef1f047bd"
+            "sha256": "9e8a828b4f35d63a8e2ab33786aedc79b06ade17666a0b945d8dfb4947cab151"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -1430,12 +1430,12 @@
         },
         "pypdf": {
             "hashes": [
-                "sha256:4c5a48ba258c37024ec2505f7e8fd858525f5502784a2e1c8d415604af29f6ef",
-                "sha256:90005e959e1596c6e6c84c8b0ad383285b3e17011751cedd17f2ce8fcdfc86de"
+                "sha256:5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1",
+                "sha256:b2c637b6f0be3def1f762fd8be20118736bafdffc75badab80db003d7a9ed110"
             ],
             "index": "pypi",
-            "markers": "python_version >= '3.9'",
-            "version": "==6.10.0"
+            "markers": "python_version >= '3.10'",
+            "version": "==7.2.0"
         },
         "pyphen": {
             "hashes": [
