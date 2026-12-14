@@ -83,8 +83,9 @@ def quote(
 
 
 class FakeProductQuery:
-    def __init__(self, *, exists=True, available_for_sale=True):
+    def __init__(self, *, exists=True, published=True, available_for_sale=True):
         self.exists = exists
+        self.published = published
         self.available_for_sale = available_for_sale
 
     def get(self, product_id):
@@ -95,6 +96,7 @@ class FakeProductQuery:
             nombre="Reja test",
             precio=PRICE_M2,
             precio_rebajado=None,
+            published=self.published,
             available_for_sale=self.available_for_sale,
         )
 
@@ -190,6 +192,7 @@ class ConfiguratorPricingTest(unittest.TestCase):
             id=7,
             precio=PRICE_M2,
             precio_rebajado=None,
+            published=True,
             available_for_sale=True,
         )
 
@@ -228,6 +231,7 @@ class ConfiguratorPricingTest(unittest.TestCase):
             id=7,
             precio=PRICE_M2,
             precio_rebajado=None,
+            published=True,
             available_for_sale=True,
         )
         configuration = {
@@ -550,6 +554,18 @@ class ConfiguratorPricingTest(unittest.TestCase):
                         ]
                     )
                 pricing.assert_not_called()
+
+    def test_checkout_quote_rejects_unpublished_product(self):
+        checkout_service = load_checkout_service_with_fake_models()
+        with patch.object(checkout_service.Products, "query", FakeProductQuery(published=False), create=True):
+            with self.assertRaisesRegex(ValueError, "no esta disponible"):
+                checkout_service.build_checkout_quote(raw_products=[{
+                    "product_id": 1,
+                    "alto": 30,
+                    "ancho": 30,
+                    "anclaje": ANCHORAGE_INTERIOR_HOLES,
+                    "color": DEFAULT_COLOR,
+                }])
 
     def test_checkout_quote_rejects_missing_product(self):
         checkout_service = load_checkout_service_with_fake_models()
