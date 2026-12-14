@@ -3,7 +3,7 @@ class ProductNotAvailableForSaleError(ValueError):
 
 
 def ensure_product_available_for_sale(product):
-    if not product.available_for_sale:
+    if not product.published or not product.available_for_sale:
         raise ProductNotAvailableForSaleError(
             "Este producto ya no esta disponible para la venta."
         )
