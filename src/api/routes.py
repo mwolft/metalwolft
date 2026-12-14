@@ -89,7 +89,10 @@ from api.order_delivery_estimate_service import (
     CheckoutDeliveryUnavailable, checkout_delivery_dates, prepare_checkout_delivery,
     record_delivery_date_change,
 )
-from api.checkout_payment_security import is_modifiable_stripe_checkout_session
+from api.checkout_payment_security import (
+    is_modifiable_stripe_checkout_session,
+    stripe_payment_matches_quote,
+)
 from api.checkout_analytics import (
     CheckoutAnalyticsSnapshotError,
     build_confirmed_purchase_payload,
@@ -2360,6 +2363,15 @@ def stripe_webhook():
                 db.session.rollback()
                 return '', 200
 
+            if not stripe_payment_matches_quote(intent, checkout_session.quote_snapshot):
+                checkout_session.status = "processing"
+                db.session.commit()
+                logger.error(
+                    "Stripe payment mismatch: checkout_session=%s payment_intent_id=%s; manual review required",
+                    checkout_session.id, payment_intent_id
+                )
+                return '', 200
+
             user = checkout_session.user or Users.query.get(checkout_session.user_id)
             if not user:
                 logger.error(
@@ -4320,6 +4332,15 @@ def handle_orders():
             if not checkout_session.quote_snapshot or not checkout_session.quote_snapshot.get("lines"):
                 db.session.rollback()
                 return jsonify({"message": "Checkout snapshot not available for this payment intent."}), 409
+
+            if not stripe_payment_matches_quote(intent, checkout_session.quote_snapshot):
+                checkout_session.status = "processing"
+                db.session.commit()
+                logger.error(
+                    "Stripe payment mismatch: checkout_session=%s payment_intent_id=%s; manual review required",
+                    checkout_session.id, payment_intent_id
+                )
+                return jsonify({"message": "Payment requires manual review."}), 409
 
             logger.info(
                 "Cierre de pedido en /orders actuando como fallback controlado para payment_intent %s",
