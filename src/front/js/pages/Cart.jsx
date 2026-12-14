@@ -115,7 +115,6 @@ export const Cart = () => {
         BIENVENIDO: 5,
         REJAS10: 10,
         WOLFT15: 15,
-        SERGIO99: 99,
     };
 
     const colorLabels = {
