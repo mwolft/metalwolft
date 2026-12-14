@@ -9,7 +9,24 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from api.checkout_cart_cleanup import cleanup_cart_lines_from_checkout_quote
-from api.checkout_payment_security import is_modifiable_stripe_checkout_session
+from api.checkout_payment_security import (
+    is_modifiable_stripe_checkout_session,
+    stripe_payment_matches_quote,
+)
+
+
+class StripePaymentIntegrityTests(unittest.TestCase):
+    def test_paid_amount_and_currency_match_snapshot(self):
+        quote = {"total_amount": 150.25}
+        self.assertTrue(stripe_payment_matches_quote(
+            {"amount_received": 15025, "currency": "eur"}, quote
+        ))
+        for intent in (
+            {"amount_received": 15024, "currency": "eur"},
+            {"amount_received": 15025, "currency": "usd"},
+            {"amount_received": None, "currency": "eur"},
+        ):
+            self.assertFalse(stripe_payment_matches_quote(intent, quote))
 
 
 DEFAULT_LINE = {
