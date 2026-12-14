@@ -40,7 +40,7 @@ pyphen==0.16.0
 python-dotenv==1.0.1
 PyYAML==6.0.2
 reportlab==4.2.5
-requests==2.32.3
+requests==2.33.0
 six==1.16.0
 SQLAlchemy==1.4.46
 stripe==11.1.0
