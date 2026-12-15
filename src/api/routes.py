@@ -90,7 +90,9 @@ from api.order_delivery_estimate_service import (
     record_delivery_date_change,
 )
 from api.checkout_payment_security import (
+    complete_paypal_capture_details,
     is_modifiable_stripe_checkout_session,
+    paypal_capture_matches_quote,
     stripe_payment_matches_quote,
 )
 from api.checkout_analytics import (
@@ -1248,19 +1250,8 @@ def _get_paypal_checkout_session_from_resource(resource, for_update=False):
 
 
 def _paypal_capture_matches_checkout_session(checkout_session, resource_details):
-    capture_amount = resource_details.get("amount_value")
-    if capture_amount is not None:
-        backend_total = round(float(checkout_session.total_amount or 0.0), 2)
-        if abs(capture_amount - backend_total) >= 0.01:
-            return False, (
-                f"PayPal capture amount mismatch: capture={capture_amount:.2f} "
-                f"backend={backend_total:.2f}"
-            )
-
-    currency_code = resource_details.get("currency_code")
-    if currency_code and currency_code != "EUR":
-        return False, f"Unexpected PayPal currency: {currency_code}"
-
+    if not paypal_capture_matches_quote(resource_details, checkout_session.quote_snapshot or {}):
+        return False, "PayPal capture amount or currency could not be verified against the quote"
     return True, None
 
 
@@ -2197,6 +2188,11 @@ def paypal_webhook():
             )
             return "", 200
 
+        resource_details = complete_paypal_capture_details(
+            resource_details, checkout_session,
+            lambda capture_id: _paypal_request("GET", f"/v2/payments/captures/{capture_id}"),
+            _extract_paypal_resource_details,
+        )
         is_valid_capture, mismatch_reason = _paypal_capture_matches_checkout_session(
             checkout_session,
             resource_details
