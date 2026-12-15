@@ -1,6 +1,16 @@
 MODIFIABLE_STRIPE_CHECKOUT_STATUSES = {"pending_payment", "payment_failed"}
 
 
+def build_stripe_checkout_metadata(user_id, quote):
+    return {
+        "user_id": str(user_id),
+        "checkout_total": f"{quote['total_amount']:.2f}",
+        "checkout_shipping": f"{quote['shipping_cost']:.2f}",
+        "discount_code": quote.get("discount_code") or "",
+        "discount_percent": f"{quote['discount_percent']:.2f}",
+    }
+
+
 def stripe_payment_matches_quote(intent, quote_snapshot):
     from decimal import Decimal, InvalidOperation
 
