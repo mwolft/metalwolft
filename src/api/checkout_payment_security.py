@@ -19,6 +19,43 @@ def stripe_payment_matches_quote(intent, quote_snapshot):
         return False
 
 
+def paypal_capture_matches_quote(details, quote_snapshot):
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        paid = Decimal(str(details["amount_value"]))
+        expected = Decimal(str(quote_snapshot["total_amount"]))
+        return (
+            paid.is_finite()
+            and expected.is_finite()
+            and paid == expected
+            and details.get("currency_code") == "EUR"
+        )
+    except (KeyError, TypeError, ValueError, InvalidOperation):
+        return False
+
+
+def complete_paypal_capture_details(resource_details, checkout_session, fetch_capture, extract_details):
+    if resource_details.get("amount_value") is not None and resource_details.get("currency_code"):
+        return resource_details
+
+    capture_id = resource_details.get("provider_capture_id")
+    if not capture_id:
+        return resource_details
+
+    fetched = extract_details(fetch_capture(capture_id))
+    if fetched["provider_capture_id"] != capture_id or str(fetched["provider_status"]).upper() != "COMPLETED":
+        return resource_details
+    if fetched["provider_order_id"] and fetched["provider_order_id"] != checkout_session.provider_order_id:
+        return resource_details
+
+    return {
+        **resource_details,
+        "amount_value": resource_details.get("amount_value") if resource_details.get("amount_value") is not None else fetched["amount_value"],
+        "currency_code": resource_details.get("currency_code") or fetched["currency_code"],
+    }
+
+
 def is_modifiable_stripe_checkout_session(checkout_session, payment_intent_id):
     if not checkout_session or not payment_intent_id:
         return False
