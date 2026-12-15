@@ -91,6 +91,7 @@ from api.order_delivery_estimate_service import (
     record_delivery_date_change,
 )
 from api.checkout_payment_security import (
+    build_stripe_checkout_metadata,
     complete_paypal_capture_details,
     is_modifiable_stripe_checkout_session,
     paypal_capture_matches_quote,
@@ -1083,9 +1084,8 @@ def _get_paypal_access_token():
 
     if not response.ok or not payload.get("access_token"):
         logger.error(
-            "Error obteniendo access token de PayPal: status=%s payload=%s",
+            "Error obteniendo access token de PayPal: status=%s",
             response.status_code,
-            payload
         )
         raise RuntimeError("Unable to authenticate with PayPal.")
 
@@ -1117,11 +1117,10 @@ def _paypal_request(method, path, payload=None, request_id=None):
 
     if response.status_code >= 400:
         logger.error(
-            "Error en PayPal API %s %s: status=%s payload=%s",
+            "Error en PayPal API %s %s: status=%s",
             method,
             path,
             response.status_code,
-            response_payload
         )
         raise RuntimeError(response_payload.get("message") or "PayPal API request failed.")
 
@@ -1454,7 +1453,7 @@ def _finalize_order_from_checkout_quote(user, checkout_quote, customer_snapshot,
         persisted_user = Users.query.get(user.id)
         if _sync_user_from_customer_context(persisted_user, customer_context):
             db.session.commit()
-            logger.info("Datos del usuario %s actualizados desde la compra", persisted_user.email)
+            logger.info("Datos del usuario %s actualizados desde la compra", persisted_user.id)
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error al actualizar datos del usuario: {str(e)}")
@@ -1555,7 +1554,6 @@ def create_payment_intent():
         requested_existing_intent_id = data.get("payment_intent_id")
         existing_intent_id = None
         idempotency_key = data.get("idempotency_key") or str(uuid.uuid4())
-        metadata = data.get("metadata") or {}
         frontend_amount = data.get("amount")
 
         if not payment_method_id:
@@ -1625,14 +1623,7 @@ def create_payment_intent():
                 f"backend_total={checkout_quote['total_amount']:.2f}"
             )
 
-        metadata = {
-            **metadata,
-            "user_id": str(current_user["user_id"]),
-            "checkout_total": f"{checkout_quote['total_amount']:.2f}",
-            "checkout_shipping": f"{checkout_quote['shipping_cost']:.2f}",
-            "discount_code": checkout_quote["discount_code"] or "",
-            "discount_percent": f"{checkout_quote['discount_percent']:.2f}"
-        }
+        metadata = build_stripe_checkout_metadata(current_user["user_id"], checkout_quote)
         customer_snapshot = _extract_customer_snapshot(
             data,
             require_checkout_fields=True,
@@ -4262,7 +4253,7 @@ def handle_orders():
 
     if request.method == 'POST':
         data = request.get_json() or {}
-        logger.info(f"Datos recibidos para crear la orden: {data}")
+        logger.info("Solicitud de cierre de pedido recibida para user_id=%s", current_user['user_id'])
         try:
             payment_intent_id = data.get("payment_intent_id")
             if not payment_intent_id:
@@ -4612,7 +4603,7 @@ def handle_orders():
                     # Guardar cambios solo si hay algo nuevo
                     if updated:
                         db.session.commit()
-                        logger.info(f"Datos del usuario {user.email} actualizados desde la compra")
+                        logger.info("Datos del usuario %s actualizados desde la compra", user.id)
 
             except Exception as e:
                 db.session.rollback()

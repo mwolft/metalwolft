@@ -367,9 +367,9 @@ def send_email(subject, recipients, body, attachment_path=None):
                     data=attachment.read()
                 )
 
-        current_app.logger.info(f"Enviando correo a {recipients} con asunto '{subject}'.")
+        current_app.logger.info("Enviando correo a %s destinatarios.", len(recipients))
         mail.send(message)
-        current_app.logger.info(f"Correo enviado correctamente a {recipients}.")
+        current_app.logger.info("Correo enviado correctamente a %s destinatarios.", len(recipients))
         return True
     except Exception as e:
         current_app.logger.error(f"Error al enviar el correo: {e}")
