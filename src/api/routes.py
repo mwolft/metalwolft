@@ -80,6 +80,7 @@ from api.product_lifecycle import (
     resolve_publicly_accessible_product_by_slugs,
 )
 from api.checkout_cart_cleanup import cleanup_cart_lines_from_checkout_quote
+from api.order_integrity import normalize_order_status, order_has_locked_economics
 from api.cart_price_service import cart_price_projection, acknowledge_cart_prices
 from api.cart_reminder_service import _current_cart_line_total
 from api.delivery_estimate_service import (
@@ -4896,6 +4897,14 @@ def handle_orders():
             return jsonify({"message": "No hemos podido crear el pedido en este momento."}), 500
 
 
+def _order_has_locked_economics(order):
+    return order_has_locked_economics(
+        order,
+        has_checkout_session=CheckoutSessions.query.filter_by(order_id=order.id).first() is not None,
+        has_invoice=Invoices.query.filter_by(order_id=order.id).first() is not None,
+    )
+
+
 @api.route('/orders/<int:order_id>', methods=['GET', 'PUT', 'DELETE'])
 @jwt_required()
 def handle_order(order_id):
@@ -4926,10 +4935,13 @@ def handle_order(order_id):
         old_estimated_delivery_note = order.estimated_delivery_note
 
         if "order_status" in data:
-            next_status = (data.get("order_status") or "").strip()
-            if order_contains_design_service(order) and (next_status or "pendiente") != "pendiente":
+            try:
+                next_status = normalize_order_status(data.get("order_status"))
+            except ValueError as error:
+                return jsonify({"message": str(error)}), 400
+            if order_contains_design_service(order) and next_status != "pendiente":
                 return jsonify({"message": "Las solicitudes de diseño no usan estados logísticos."}), 409
-            order.order_status = next_status or "pendiente"
+            order.order_status = next_status
 
         if "estimated_delivery_at" in data:
             date_str = data.get("estimated_delivery_at")
@@ -4974,6 +4986,9 @@ def handle_order(order_id):
     if request.method == 'DELETE':
         if not current_user.get("is_admin"):
             return jsonify({"message": "Access forbidden: Admins only"}), 403
+
+        if _order_has_locked_economics(order):
+            return jsonify({"message": "Los pedidos pagados o facturados no pueden eliminarse."}), 409
 
         try:
             db.session.delete(order)
@@ -5271,6 +5286,9 @@ def add_order_details():
             order = db.session.get(Orders, detail["order_id"])
             if not order:
                 raise ValueError("Pedido no encontrado.")
+            if _order_has_locked_economics(order):
+                db.session.rollback()
+                return jsonify({"message": "No se pueden modificar líneas de un pedido pagado o facturado."}), 409
             assert_order_accepts_physical_detail(order)
             # Verifica si el detalle ya existe
             existing_detail = OrderDetails.query.filter_by(
@@ -5412,6 +5430,9 @@ def handle_order_detail(detail_id):
     if request.method == 'DELETE':
         if not current_user.get("is_admin"):
             return jsonify({"message": "Access forbidden: Admins only"}), 403
+
+        if _order_has_locked_economics(detail.order):
+            return jsonify({"message": "No se pueden modificar líneas de un pedido pagado o facturado."}), 409
 
         try:
             db.session.delete(detail)
