@@ -4,5 +4,6 @@ allowBuilds:
 overrides:
   sharp: 0.35.5
   postcss: 8.5.23
-  cross-spawn: 7.1.0
+  cross-spawn: 7.1.1
+  nanoid: 3.3.18
   source-map-js: 1.2.2
