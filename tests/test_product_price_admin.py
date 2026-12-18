@@ -97,6 +97,8 @@ class ProductPriceAdminTest(unittest.TestCase):
             self.assertEqual(Products.query.get(self.ids['Albany']).precio, 110)
             self.assertEqual(Products.query.get(self.ids['Dakota']).precio, 125.5)
             self.assertEqual(Products.query.get(self.ids['Albany']).precio_rebajado, 80)
+            self.assertEqual(Products.query.get(self.ids['Albany']).porcentaje_rebaja, 27)
+            self.assertIsNone(Products.query.get(self.ids['Dakota']).porcentaje_rebaja)
 
     def test_invalid_batch_and_stale_price_leave_all_rows_unchanged(self):
         token = self.csrf()
@@ -125,6 +127,102 @@ class ProductPriceAdminTest(unittest.TestCase):
         self.assertFalse(response.get_json()['cache_revalidated'])
         with self.app.app_context():
             self.assertEqual(Products.query.get(self.ids['Dakota']).precio, 121)
+
+    def test_full_product_form_percentage_is_readonly_and_computed_on_save(self):
+        response = self.client.get(f"/admin/products/edit/?id={self.ids['Albany']}", headers=self.auth())
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        percentage_field = re.search(r'<input[^>]*id="porcentaje_rebaja"[^>]*>', html)
+        self.assertIsNotNone(percentage_field)
+        self.assertIn('readonly', percentage_field.group())
+        self.assertIn('/static/js/admin_product_discount.js', html)
+
+        view = admin_module.ProductAdminView(Products, db.session)
+        with self.app.test_request_context('/admin/products/edit/'):
+            with self.app.app_context():
+                product = db.session.get(Products, self.ids['Albany'])
+                product.precio = 317
+                product.precio_rebajado = 285.30
+                product.porcentaje_rebaja = 99
+                view.on_model_change(None, product, False)
+                self.assertEqual(product.porcentaje_rebaja, 10)
+                product.precio_rebajado = None
+                view.on_model_change(None, product, False)
+                self.assertIsNone(product.porcentaje_rebaja)
+
+    def test_full_product_form_rejects_invalid_sale_price(self):
+        view = admin_module.ProductAdminView(Products, db.session)
+        for sale_price in (0, -1, 317, 318):
+            with self.subTest(sale_price=sale_price):
+                form = type('Form', (), {
+                    'precio': type('Field', (), {'data': 317})(),
+                    'precio_rebajado': type('Field', (), {'data': sale_price, 'errors': []})(),
+                })()
+                with patch.object(admin_module.SafeModelView, 'validate_form', return_value=True):
+                    self.assertFalse(view.validate_form(form))
+                self.assertIn('inferior al habitual', form.precio_rebajado.errors[0])
+
+    def test_full_product_save_revalidates_only_after_success(self):
+        view = admin_module.ProductAdminView(Products, db.session)
+        with self.app.test_request_context('/admin/products/edit/'):
+            with patch.object(admin_module.SafeModelView, 'create_model', return_value=object()) as saved, \
+                 patch('api.admin.revalidate_product_prices_cache', return_value=True) as notify:
+                self.assertTrue(view.create_model(None))
+                saved.assert_called_once()
+                notify.assert_called_once()
+            with patch.object(admin_module.SafeModelView, 'update_model', return_value=True) as saved, \
+                 patch('api.admin.revalidate_product_prices_cache', return_value=True) as notify:
+                self.assertTrue(view.update_model(None, object()))
+                saved.assert_called_once()
+                notify.assert_called_once()
+            with patch.object(admin_module.SafeModelView, 'update_model', return_value=False), \
+                 patch('api.admin.revalidate_product_prices_cache') as notify:
+                self.assertFalse(view.update_model(None, object()))
+                notify.assert_not_called()
+
+    def test_full_product_edit_recalculates_tampered_percentage_and_rejects_bad_sale(self):
+        product_id = self.ids['Dakota']
+
+        def submit(sale_price, percentage='99'):
+            edit_url = f'/admin/products/edit/?id={product_id}'
+            html = self.client.get(edit_url, headers=self.auth()).get_data(as_text=True)
+            csrf = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', html)
+            self.assertIsNotNone(csrf)
+            return self.client.post(edit_url, headers=self.auth(), data={
+                'csrf_token': csrf.group(1),
+                'nombre': 'Dakota',
+                'slug': 'dakota-test',
+                'descripcion': 'Test',
+                'categoria_id': str(self.category_id),
+                'opening_type': 'fixed',
+                'precio': '317',
+                'precio_rebajado': sale_price,
+                'porcentaje_rebaja': percentage,
+                'published': 'y',
+                'available_for_sale': 'y',
+            })
+
+        with patch('api.admin.revalidate_product_prices_cache', return_value=True) as notify:
+            self.assertEqual(submit('285.30').status_code, 302)
+            notify.assert_called_once()
+        with self.app.app_context():
+            product = db.session.get(Products, product_id)
+            self.assertEqual(product.precio_rebajado, 285.30)
+            self.assertEqual(product.porcentaje_rebaja, 10)
+
+        for invalid in ('0', '-1', '317', '318'):
+            with self.subTest(invalid=invalid):
+                with patch('api.admin.revalidate_product_prices_cache') as notify:
+                    self.assertEqual(submit(invalid).status_code, 200)
+                    notify.assert_not_called()
+                with self.app.app_context():
+                    self.assertEqual(db.session.get(Products, product_id).precio_rebajado, 285.30)
+
+        self.assertEqual(submit('', percentage='42').status_code, 302)
+        with self.app.app_context():
+            product = db.session.get(Products, product_id)
+            self.assertIsNone(product.precio_rebajado)
+            self.assertIsNone(product.porcentaje_rebaja)
 
 
 if __name__ == '__main__':
