@@ -19,10 +19,10 @@ type ProductCardProps = {
 };
 
 type ProductBadge = {
-  id: "best-seller" | "new-design";
+  id: "discount" | "best-seller" | "new-design";
   label: string;
   className: string;
-  icon: "trending-up" | "sparkles";
+  icon?: "trending-up" | "sparkles";
 };
 
 type ProductVariant = {
@@ -31,7 +31,7 @@ type ProductVariant = {
   href?: string;
 };
 
-function ProductBadgeIcon({ icon }: { icon: ProductBadge["icon"] }) {
+function ProductBadgeIcon({ icon }: { icon: NonNullable<ProductBadge["icon"]> }) {
   if (icon === "sparkles") {
     return (
       <svg
@@ -131,8 +131,20 @@ export function ProductCard({
     "Modelo metálico fabricado a medida por MetalWolft.";
   const hasDiscount = Boolean(product.precio_rebajado && product.precio_rebajado > 0);
   const currentPrice = hasDiscount ? product.precio_rebajado! : product.precio;
+  const discountPercentage =
+    hasDiscount && currentPrice < product.precio &&
+    product.porcentaje_rebaja !== null && Number.isFinite(product.porcentaje_rebaja) &&
+    product.porcentaje_rebaja > 0
+      ? product.porcentaje_rebaja
+      : null;
   const badges = [
-    isBestSeller
+    discountPercentage !== null
+      ? {
+          id: "discount",
+          label: `−${discountPercentage.toLocaleString("es-ES", { maximumFractionDigits: 2 })} %`,
+          className: "mw-product-card__badge--discount"
+        }
+      : isBestSeller
       ? {
           id: "best-seller",
           label: bestSellerLabel,
@@ -182,7 +194,7 @@ export function ProductCard({
                   className={`mw-product-card__badge ${badge.className}`}
                   key={badge.id}
                 >
-                  <ProductBadgeIcon icon={badge.icon} />
+                  {badge.icon ? <ProductBadgeIcon icon={badge.icon} /> : null}
                   {badge.label}
                 </span>
               ))}
@@ -202,7 +214,9 @@ export function ProductCard({
                     {formatCurrency(product.precio)} €/m²
                   </del>
                 ) : null}
-                <strong>{formatCurrency(currentPrice)} €/m²</strong>
+                <strong className={hasDiscount ? "mw-product-card__price-current--discount" : undefined}>
+                  {formatCurrency(currentPrice)} €/m²
+                </strong>
               </div>
               <span className="mw-product-card__price-tax">IVA incluido</span>
             </div>

@@ -52,8 +52,14 @@ assert.equal((sources.card.match(/<Link\b/g) || []).length, 2);
 assert.match(sources.card, /<\/Link>\s*{variants\.length > 0/);
 assert.match(sources.card, /product\.precio_rebajado && product\.precio_rebajado > 0/);
 assert.match(sources.card, /hasDiscount \? product\.precio_rebajado! : product\.precio/);
+assert.match(sources.card, /product\.porcentaje_rebaja !== null && Number\.isFinite\(product\.porcentaje_rebaja\)/);
+assert.match(sources.card, /discountPercentage !== null[\s\S]*?: isBestSeller/);
+assert.match(sources.card, /className: "mw-product-card__badge--discount"/);
+assert.match(sources.card, /toLocaleString\("es-ES", \{ maximumFractionDigits: 2 \}\)/);
 assert.match(sources.card, /formatCurrency\(currentPrice\)\} €\/m²/);
 assert.match(sources.card, /formatCurrency\(product\.precio\)\} €\/m²/);
+assert.match(sources.card, /<del className="mw-product-card__price-original"/);
+assert.match(sources.card, /mw-product-card__price-current--discount/);
 assert.match(sources.card, /IVA incluido/);
 assert.ok(sources.card.indexOf('className="mw-product-card__description"') < sources.card.indexOf('className="mw-product-card__price"'));
 assert.ok(sources.card.indexOf('className="mw-product-card__price"') < sources.card.indexOf('className="mw-product-card__variants"'));
@@ -105,7 +111,9 @@ assert.match(sources.styles, /\.mw-product-card__media img\s*{[^}]*object-fit:\s
 assert.match(sources.styles, /\.mw-product-card \.mw-product-card__title\s*{[^}]*margin:\s*0;[^}]*-webkit-line-clamp:\s*2/s);
 assert.match(sources.styles, /\.mw-product-card__description\s*{[^}]*-webkit-line-clamp:\s*1/s);
 assert.match(sources.styles, /\.mw-product-card__description--microcopy\s*{[^}]*-webkit-line-clamp:\s*2/s);
-assert.match(sources.styles, /\.mw-product-card__price-rates\s*{[^}]*flex-wrap:\s*wrap/s);
+assert.match(sources.styles, /\.mw-product-card__price-rates\s*{[^}]*height:\s*1\.35em;[^}]*flex-wrap:\s*nowrap;[^}]*white-space:\s*nowrap;/s);
+assert.match(sources.styles, /\.mw-product-card__badge--discount\s*{[^}]*background:\s*var\(--mw-accent-dark\);[^}]*color:\s*#fff;/s);
+assert.match(sources.styles, /\.mw-product-card__price-current--discount\s*{[^}]*color:\s*var\(--mw-accent-dark\);/s);
 assert.match(
   sources.styles,
   /@media \(max-width: 640px\)[\s\S]*?\.mw-product-card__description\s*{[^}]*-webkit-line-clamp:\s*2/s
