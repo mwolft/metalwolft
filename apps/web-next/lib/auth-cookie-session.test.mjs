@@ -61,15 +61,31 @@ test("legacy JWT is removed only after cookie confirmation without deleting same
   assert.equal(write.headers.has("Authorization"), false);
 });
 
-test("rejected cookie confirmation keeps the legacy JWT", async () => {
+test("rejected cookie confirmation retires the legacy JWT without deleting drafts", async () => {
   auth.clearSession();
   local.set(auth.CUSTOMER_TOKEN_STORAGE_KEY, "legacy-b");
   local.set(auth.CUSTOMER_USER_STORAGE_KEY, JSON.stringify({ id: 2, firstname: "Bea" }));
+  session.set("mw_checkout_customer_details", "draft-b");
   globalThis.fetch = async (url) => url.endsWith("/exchange")
-    ? cookieSession(2, "Bea") : new Response(null, { status: 401 });
+    ? new Response(null, { status: 401 }) : cookieSession(2, "Bea");
+  assert.equal(await auth.restoreSession(), null);
+  assert.equal(auth.getToken(), null);
+  assert.equal(local.has(auth.CUSTOMER_TOKEN_STORAGE_KEY), false);
+  assert.equal(session.get("mw_checkout_customer_details"), "draft-b");
+});
+
+test("transient exchange failure preserves legacy token but never authorizes ordinary requests", async () => {
+  auth.clearSession();
+  local.set(auth.CUSTOMER_TOKEN_STORAGE_KEY, "legacy-transient");
+  local.set(auth.CUSTOMER_USER_STORAGE_KEY, JSON.stringify({ id: 2, firstname: "Bea" }));
+  globalThis.fetch = async () => new Response(null, { status: 503 });
+  assert.equal(await auth.restoreSession(), null);
+  assert.equal(local.get(auth.CUSTOMER_TOKEN_STORAGE_KEY), "legacy-transient");
+  assert.equal(auth.getToken(), null);
+  await assert.rejects(auth.authenticatedFetch("https://api.example.test/api/cart", "legacy-transient"), /sesión/);
+  globalThis.fetch = async () => cookieSession(2, "Bea");
   assert.equal((await auth.restoreSession()).id, 2);
-  assert.equal(auth.getToken(), "legacy-b");
-  assert.equal(local.get(auth.CUSTOMER_TOKEN_STORAGE_KEY), "legacy-b");
+  assert.equal(local.has(auth.CUSTOMER_TOKEN_STORAGE_KEY), false);
 });
 
 test("new login stores only a non-sensitive marker and logout clears the server cookie", async () => {
@@ -83,7 +99,7 @@ test("new login stores only a non-sensitive marker and logout clears the server 
     }
     return cookieSession(3, "Clara");
   };
-  await auth.saveSession("ephemeral-jwt", { id: 3, firstname: "Clara", email: "clara@example.test" });
+  await auth.saveSession({ id: 3, firstname: "Clara", email: "clara@example.test" });
   assert.equal(local.has(auth.CUSTOMER_TOKEN_STORAGE_KEY), false);
   assert.deepEqual(JSON.parse(local.get(auth.CUSTOMER_USER_STORAGE_KEY)), { id: 3, firstname: "Clara" });
   await auth.logoutSession();
@@ -96,13 +112,13 @@ test("new login stores only a non-sensitive marker and logout clears the server 
 test("a delayed response from A cannot be returned or cached after B logs in", async () => {
   auth.clearSession();
   globalThis.fetch = async () => cookieSession(1, "Ana");
-  await auth.saveSession("jwt-a", { id: 1, firstname: "Ana", email: "ana@example.test" });
+  await auth.saveSession({ id: 1, firstname: "Ana", email: "ana@example.test" });
   const tokenA = auth.getToken();
   let finishA;
   globalThis.fetch = async (url) => url.endsWith("/api/me")
     ? new Promise((resolve) => { finishA = resolve; }) : cookieSession(2, "Bea");
   const pending = auth.authenticatedFetch("https://api.example.test/api/me", tokenA);
-  await auth.saveSession("jwt-b", { id: 2, firstname: "Bea", email: "bea@example.test" });
+  await auth.saveSession({ id: 2, firstname: "Bea", email: "bea@example.test" });
   finishA(Response.json({ id: 1, email: "ana@example.test" }));
   await assert.rejects(pending, /sesión ha cambiado/);
   assert.equal(auth.getStoredUser().id, 2);

@@ -59,11 +59,11 @@ export function LoginForm({ nextPath }: LoginFormProps) {
         );
       }
 
-      if (!payload?.access_token || !payload.results) {
+      if (!payload?.results) {
         throw new Error("Respuesta de login inválida. Inténtalo de nuevo.");
       }
 
-      await saveSession(payload.access_token, payload.results);
+      await saveSession(payload.results);
       const destination = getSafeInternalPath(nextPath);
 
       setFeedback({

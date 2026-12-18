@@ -17,7 +17,7 @@ let csrfToken: string | null = null;
 let csrfOwner: string | null = null;
 let sessionPromise: Promise<AuthUser | null> | null = null;
 let csrfPromise: Promise<string> | null = null;
-let exchangeAttemptedFor: string | null = null;
+class LegacySessionRejected extends Error {}
 
 export type AuthUser = {
   id: number;
@@ -89,6 +89,7 @@ async function exchangeToken(token: string) {
     credentials: "include",
     headers: { Authorization: `Bearer ${token}` }
   });
+  if (response.status === 401 || response.status === 403) throw new LegacySessionRejected("La sesión anterior ha caducado.");
   if (!response.ok) throw new Error("No se pudo canjear la sesión anterior.");
   return readCookieSession();
 }
@@ -121,12 +122,12 @@ function emitAuthSessionChanged() {
   window.dispatchEvent(new Event(AUTH_SESSION_CHANGED_EVENT));
 }
 
-export async function saveSession(accessToken: string, user: AuthUser) {
+export async function saveSession(user: AuthUser) {
   if (typeof window === "undefined") {
     return;
   }
   const previous = getToken();
-  const session = await readCookieSession().catch(() => exchangeToken(accessToken));
+  const session = await readCookieSession();
   const current = getToken();
   if (session.user.id !== user.id || (current !== previous && getStoredUser()?.id !== user.id)) {
     throw new Error("La sesión ha cambiado durante el acceso.");
@@ -171,10 +172,9 @@ export function getToken() {
     return null;
   }
 
-  const legacy = window.localStorage.getItem(CUSTOMER_TOKEN_STORAGE_KEY);
   const marker = window.localStorage.getItem(CUSTOMER_SESSION_STORAGE_KEY);
-  const token = legacy || (marker && window.localStorage.getItem(CUSTOMER_USER_STORAGE_KEY)
-    ? `${COOKIE_TOKEN_PREFIX}${marker}` : null);
+  const token = marker && window.localStorage.getItem(CUSTOMER_USER_STORAGE_KEY)
+    ? `${COOKIE_TOKEN_PREFIX}${marker}` : null;
   syncToken(token);
   return token;
 }
@@ -183,21 +183,25 @@ export function restoreSession(): Promise<AuthUser | null> {
   if (typeof window === "undefined") return Promise.resolve(null);
   if (sessionPromise) return sessionPromise;
   const initialToken = getToken();
+  const legacy = !initialToken ? window.localStorage.getItem(CUSTOMER_TOKEN_STORAGE_KEY) : null;
   const promise = (async () => {
-    if (initialToken && !isCookieToken(initialToken)) {
-      if (exchangeAttemptedFor !== initialToken) {
-        exchangeAttemptedFor = initialToken;
-        try {
-          const session = await exchangeToken(initialToken);
-          if (getToken() !== initialToken) return null;
-          if (getStoredUser()?.id !== session.user.id) throw new Error("La sesión ha cambiado de cuenta.");
-          rememberCookieSession(session);
-          return session.user;
-        } catch {
-          // A failed exchange must not destroy an otherwise usable Bearer session.
+    if (legacy) {
+      try {
+        const session = await exchangeToken(legacy);
+        if (window.localStorage.getItem(CUSTOMER_TOKEN_STORAGE_KEY) !== legacy || getToken() !== initialToken) return null;
+        const stored = getStoredUser();
+        if (stored && stored.id !== session.user.id) {
+          discardLegacySession();
+          return null;
         }
+        rememberCookieSession(session);
+        return session.user;
+      } catch (error) {
+        if (error instanceof LegacySessionRejected && window.localStorage.getItem(CUSTOMER_TOKEN_STORAGE_KEY) === legacy) {
+          discardLegacySession();
+        }
+        return null;
       }
-      return getToken() === initialToken ? getStoredUser() : null;
     }
     try {
       const session = await readCookieSession();
@@ -249,23 +253,15 @@ export async function authenticatedFetch(
 ) {
   if (!token || (typeof window !== "undefined" && getToken() !== token)) throw new Error("La sesión ha cambiado.");
   const headers = new Headers(init.headers);
-  const cookie = isCookieToken(token);
-  if (cookie) headers.delete("Authorization");
+  if (!isCookieToken(token)) throw new Error("Se requiere una sesión mediante cookie.");
+  headers.delete("Authorization");
   const method = (init.method || "GET").toUpperCase();
-  if (cookie && !["GET", "HEAD", "OPTIONS"].includes(method)) {
+  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
     headers.set("X-CSRF-TOKEN", await csrfFor(token));
   }
-  const requestHeaders = cookie ? headers : {
-    ...(init.headers instanceof Headers
-      ? Object.fromEntries(init.headers.entries())
-      : Array.isArray(init.headers)
-        ? Object.fromEntries(init.headers)
-        : init.headers || {}),
-    Authorization: `Bearer ${token}`
-  };
-  const response = await fetcher(url, { ...init, headers: requestHeaders, credentials: cookie ? "include" : "omit" });
+  const response = await fetcher(url, { ...init, headers, credentials: "include" });
   if (typeof window !== "undefined" && getToken() !== token) throw new Error("La sesión ha cambiado.");
-  if (response.status === 401 && cookie) clearSession();
+  if (response.status === 401) clearSession();
   return response;
 }
 
@@ -318,6 +314,14 @@ export function clearSession() {
   window.localStorage.removeItem(CUSTOMER_USER_STORAGE_KEY);
   syncToken(null);
   clearPersonalDraft();
+  emitAuthSessionChanged();
+}
+
+function discardLegacySession() {
+  window.localStorage.removeItem(CUSTOMER_TOKEN_STORAGE_KEY);
+  window.localStorage.removeItem(CUSTOMER_SESSION_STORAGE_KEY);
+  window.localStorage.removeItem(CUSTOMER_USER_STORAGE_KEY);
+  syncToken(null, true);
   emitAuthSessionChanged();
 }
 

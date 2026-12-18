@@ -100,8 +100,8 @@ export function GoogleIdentityButton({ mode, nextPath }: GoogleIdentityButtonPro
               setLinked(true);
               return;
             }
-            if (!payload?.access_token || !payload.results) throw new Error("Respuesta de acceso inválida.");
-            await saveSession(payload.access_token, payload.results);
+            if (!payload?.results) throw new Error("Respuesta de acceso inválida.");
+            await saveSession(payload.results);
             router.replace(getSafeInternalPath(nextPath));
           })
           .catch((error: unknown) => {
