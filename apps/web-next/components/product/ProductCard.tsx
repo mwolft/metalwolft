@@ -171,7 +171,7 @@ export function ProductCard({
   ].filter((variant): variant is ProductVariant => variant !== null);
   const variants: ProductVariant[] = versionLinks ?? informationalVariants;
   const accessibleDetails = [
-    ...badges.map((badge) => badge.label),
+    ...badges.map((badge) => badge.id === "discount" ? `OFERTA ${badge.label}` : badge.label),
     ...variants.filter((variant) => !variant.href).map((variant) => variant.label)
   ];
   const accessibleLabel = accessibleDetails.length
@@ -194,8 +194,21 @@ export function ProductCard({
                   className={`mw-product-card__badge ${badge.className}`}
                   key={badge.id}
                 >
-                  {badge.icon ? <ProductBadgeIcon icon={badge.icon} /> : null}
-                  {badge.label}
+                  {badge.id === "discount" ? (
+                    <>
+                      <svg aria-hidden="true" className="mw-product-card__discount-icon" fill="none" focusable="false" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.8" viewBox="0 0 24 24">
+                        <path d="M3 4h9l9 9-8 8-10-10V4Z" />
+                        <circle cx="7.5" cy="8.5" r="1.5" />
+                      </svg>
+                      <span className="mw-product-card__discount-word">OFERTA</span>
+                      <span>{badge.label}</span>
+                    </>
+                  ) : (
+                    <>
+                      {badge.icon ? <ProductBadgeIcon icon={badge.icon} /> : null}
+                      {badge.label}
+                    </>
+                  )}
                 </span>
               ))}
             </div>

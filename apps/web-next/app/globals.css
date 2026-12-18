@@ -1917,7 +1917,8 @@ textarea:focus-visible {
 
 .mw-product-card__badge.mw-product-card__badge--discount {
   height: 36px;
-  padding: 0 37px 0 29px;
+  gap: 7px;
+  padding: 0 20px 0 12px;
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -1928,6 +1929,16 @@ textarea:focus-visible {
   line-height: 1;
   white-space: nowrap;
   transform: translate(-0.75rem, -0.75rem);
+}
+
+.mw-product-card__discount-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+}
+
+.mw-product-card__discount-word {
+  font-size: 15px;
 }
 
 .mw-product-card__badge--new-design {
