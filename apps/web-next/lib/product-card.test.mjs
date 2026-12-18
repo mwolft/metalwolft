@@ -114,6 +114,7 @@ assert.match(sources.styles, /\.mw-product-card__description\s*{[^}]*-webkit-lin
 assert.match(sources.styles, /\.mw-product-card__description--microcopy\s*{[^}]*-webkit-line-clamp:\s*2/s);
 assert.match(sources.styles, /\.mw-product-card__price-rates\s*{[^}]*height:\s*1\.35em;[^}]*flex-wrap:\s*nowrap;[^}]*white-space:\s*nowrap;/s);
 assert.match(sources.styles, /\.mw-product-card__badge--discount\s*{[^}]*background:\s*var\(--mw-accent-dark\);[^}]*color:\s*#fff;/s);
+assert.match(sources.styles, /\.mw-product-card__badge\.mw-product-card__badge--discount\s*{[^}]*padding:\s*7px 14px;[^}]*font-size:\s*18px;/s);
 assert.match(sources.styles, /\.mw-product-card__price-current--discount\s*{[^}]*color:\s*var\(--mw-accent-dark\);/s);
 assert.match(
   sources.styles,
