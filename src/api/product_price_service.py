@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import select
 
 from api.models import Products
+from api.product_discount import calculate_discount_percentage
 
 
 class ProductPriceError(ValueError):
@@ -56,6 +57,7 @@ def save_regular_prices(session, changes):
     ).scalars().all()
     if len(products) != len(parsed):
         raise ProductPriceError("Algún producto ya no existe. Recarga la tabla.")
+    percentages = {}
     for product in products:
         original, price = parsed[product.id]
         if Decimal(str(product.precio)) != original:
@@ -64,7 +66,12 @@ def save_regular_prices(session, changes):
             raise ProductPriceError(
                 "El precio habitual debe superar el precio rebajado activo. Revisa ese producto en la vista completa."
             )
+        try:
+            percentages[product.id] = calculate_discount_percentage(price, product.precio_rebajado)
+        except ValueError as exc:
+            raise ProductPriceError(str(exc)) from None
     for product in products:
         product.precio = float(parsed[product.id][1])
+        product.porcentaje_rebaja = percentages[product.id]
     session.commit()
     return len(products)

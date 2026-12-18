@@ -58,6 +58,7 @@ from api.product_image_order_service import (
     ProductImageOrderError, image_order_entries, save_product_image_order,
 )
 from api.product_price_service import ProductPriceConflict, ProductPriceError, save_regular_prices
+from api.product_discount import calculate_discount_percentage
 from api.commercial_analytics_service import (
     annual_comparison, commercial_indicators, configuration_distributions, product_evolution,
     ranked_physical_models,
@@ -1220,6 +1221,8 @@ class ProductPriceAdminView(BaseView):
 
 
 class ProductAdminView(SafeModelView):
+    extra_js = ('/static/js/admin_product_discount.js',)
+    form_widget_args = {'porcentaje_rebaja': {'readonly': True}}
     column_sortable_list = ('id', 'sort_order', 'nombre', 'precio', 'precio_rebajado', 'categoria_id')  # 👈 AÑADIDO
     column_extra_row_actions = [
         EndpointLinkRowAction('glyphicon glyphicon-sort', '.order_images',
@@ -1271,6 +1274,10 @@ class ProductAdminView(SafeModelView):
             'label': 'Disponible para venta',
             'description': 'Determina si puede aparecer en catálogos y aceptar nuevos pedidos.',
             'default': True,
+        },
+        'porcentaje_rebaja': {
+            'label': 'Porcentaje Rebaja',
+            'description': 'Calculado automáticamente a partir de los precios y redondeado hacia abajo.',
         },
     }
     page_size = 50
@@ -1361,7 +1368,18 @@ class ProductAdminView(SafeModelView):
         form.categoria_id.choices = [(c.id, c.nombre) for c in Categories.query.all()]
         return form
 
+    def validate_form(self, form):
+        if not super().validate_form(form):
+            return False
+        try:
+            calculate_discount_percentage(form.precio.data, form.precio_rebajado.data)
+        except ValueError as exc:
+            form.precio_rebajado.errors.append(str(exc))
+            return False
+        return True
+
     def on_model_change(self, form, model, is_created):
+        model.porcentaje_rebaja = calculate_discount_percentage(model.precio, model.precio_rebajado)
         if not model.published and model.available_for_sale:
             model.available_for_sale = False
             flash(
@@ -1370,6 +1388,22 @@ class ProductAdminView(SafeModelView):
             )
 
         return super().on_model_change(form, model, is_created)
+
+    def _notify_price_cache(self):
+        if not revalidate_product_prices_cache(current_app.logger):
+            flash('Cambios guardados, pero la actualización del precio público está pendiente.', 'warning')
+
+    def create_model(self, form):
+        result = super().create_model(form)
+        if result:
+            self._notify_price_cache()
+        return result
+
+    def update_model(self, form, model):
+        result = super().update_model(form, model)
+        if result:
+            self._notify_price_cache()
+        return result
 
     def handle_view_exception(self, exc):
         if isinstance(exc, IntegrityError) and (

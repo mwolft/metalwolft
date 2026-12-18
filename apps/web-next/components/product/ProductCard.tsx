@@ -135,10 +135,10 @@ export function ProductCard({
     hasDiscount && currentPrice < product.precio &&
     product.porcentaje_rebaja !== null && Number.isFinite(product.porcentaje_rebaja) &&
     product.porcentaje_rebaja > 0
-      ? product.porcentaje_rebaja
+      ? Math.floor(product.porcentaje_rebaja)
       : null;
   const badges = [
-    discountPercentage !== null
+    discountPercentage !== null && discountPercentage > 0
       ? {
           id: "discount",
           label: `−${discountPercentage.toLocaleString("es-ES", { maximumFractionDigits: 2 })} %`,

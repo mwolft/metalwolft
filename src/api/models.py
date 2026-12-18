@@ -511,11 +511,12 @@ class Products(db.Model):
 
     def serialize(self):
         rebajado = self.precio_rebajado if self.precio_rebajado else None
-        porcentaje = (
-            round(100 - (rebajado / self.precio * 100), 2)
-            if rebajado
-            else None
-        )
+        from api.product_discount import calculate_discount_percentage
+
+        try:
+            porcentaje = calculate_discount_percentage(self.precio, rebajado)
+        except ValueError:
+            porcentaje = None
         return {
             "id": self.id,
             "slug": self.slug,
