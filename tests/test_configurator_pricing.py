@@ -83,10 +83,13 @@ def quote(
 
 
 class FakeProductQuery:
-    def __init__(self, *, exists=True, published=True, available_for_sale=True):
+    def __init__(self, *, exists=True, published=True, available_for_sale=True,
+                 price=PRICE_M2, discounted_price=None):
         self.exists = exists
         self.published = published
         self.available_for_sale = available_for_sale
+        self.price = price
+        self.discounted_price = discounted_price
 
     def get(self, product_id):
         if not self.exists:
@@ -94,8 +97,8 @@ class FakeProductQuery:
         return SimpleNamespace(
             id=product_id,
             nombre="Reja test",
-            precio=PRICE_M2,
-            precio_rebajado=None,
+            precio=self.price,
+            precio_rebajado=self.discounted_price,
             published=self.published,
             available_for_sale=self.available_for_sale,
         )
@@ -458,6 +461,71 @@ class ConfiguratorPricingTest(unittest.TestCase):
 
         expected = quote(100, 100, ANCHORAGE_FRONT_PLATES)["unit_price"]
         self.assertEqual(checkout_quote["lines"][0]["unit_price"], expected)
+
+    def test_free_shipping_threshold_boundaries(self):
+        checkout_service = load_checkout_service_with_fake_models()
+        for subtotal, expected_shipping in (
+            (149, 21), (150, 21), (169, 21), (169.99, 21),
+            (170, 0), (170.01, 0),
+        ):
+            with self.subTest(subtotal=subtotal):
+                with patch.object(checkout_service.Products, "query", FakeProductQuery(price=subtotal)):
+                    result = checkout_service.build_checkout_quote(raw_products=[{
+                        "product_id": 1,
+                        "quantity": 1,
+                        "alto": 100,
+                        "ancho": 100,
+                        "anclaje": ANCHORAGE_INTERIOR_HOLES,
+                        "color": DEFAULT_COLOR,
+                    }])
+                self.assertEqual(result["subtotal"], subtotal)
+                self.assertEqual(result["shipping_cost"], expected_shipping)
+                self.assertEqual(result["total_amount"], subtotal + expected_shipping)
+
+    def test_quantity_supplements_sale_price_and_discount_use_backend_shipping(self):
+        checkout_service = load_checkout_service_with_fake_models()
+        item = {
+            "product_id": 1,
+            "quantity": 2,
+            "alto": 100,
+            "ancho": 100,
+            "anclaje": ANCHORAGE_INTERIOR_HOLES,
+            "color": DEFAULT_COLOR,
+        }
+        with patch.object(checkout_service.Products, "query", FakeProductQuery(price=85)):
+            result = checkout_service.build_checkout_quote(raw_products=[item], discount_code="WOLFT15")
+        self.assertEqual(result["subtotal"], 170)
+        self.assertEqual(result["shipping_cost"], 0)
+        self.assertEqual(result["total_amount"], 144.5)
+        self.assertEqual(result["lines"][0]["line_total"], 170)
+
+        with patch.object(checkout_service.Products, "query", FakeProductQuery(price=180, discounted_price=160)):
+            result = checkout_service.build_checkout_quote(raw_products=[{**item, "quantity": 1}])
+        self.assertEqual(result["subtotal"], 160)
+        self.assertEqual(result["shipping_cost"], 21)
+
+        with patch.object(checkout_service.Products, "query", FakeProductQuery(price=145.05)):
+            result = checkout_service.build_checkout_quote(raw_products=[{
+                **item, "quantity": 1, "anclaje": ANCHORAGE_FRONT_PLATES,
+            }])
+        self.assertEqual(result["subtotal"], 170)
+        self.assertEqual(result["shipping_cost"], 0)
+
+    def test_special_shipping_overrides_free_shipping(self):
+        checkout_service = load_checkout_service_with_fake_models()
+        for height, width, expected_shipping in ((180, 100, 59), (230, 100, 99)):
+            with self.subTest(height=height):
+                with patch.object(checkout_service.Products, "query", FakeProductQuery(price=170)):
+                    result = checkout_service.build_checkout_quote(raw_products=[{
+                        "product_id": 1,
+                        "quantity": 2,
+                        "alto": height,
+                        "ancho": width,
+                        "anclaje": ANCHORAGE_INTERIOR_HOLES,
+                        "color": DEFAULT_COLOR,
+                    }])
+                self.assertGreaterEqual(result["subtotal"], 170)
+                self.assertEqual(result["shipping_cost"], expected_shipping)
 
     def test_long_screw_total_is_shared_by_stripe_and_paypal(self):
         checkout_service = load_checkout_service_with_fake_models()
