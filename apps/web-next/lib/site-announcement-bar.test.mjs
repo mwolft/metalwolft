@@ -14,10 +14,10 @@ const [announcement, header, styles, packageJson, checkoutService] = await Promi
 
 assert.match(announcement, /^"use client";/);
 assert.match(announcement, /useEffect, useId, useRef, useState/);
-assert.match(announcement, /Envío gratis a partir de 150 €/);
+assert.match(announcement, /Envío gratis a partir de 170 €/);
 assert.match(
   announcement,
-  /Envío gratuito en pedidos estándar a partir de 150 €\. Los pedidos de\s+grandes dimensiones o que requieran transporte especial pueden tener un\s+coste adicional\./s
+  /Envío gratuito en pedidos estándar a partir de 170 €\. Los pedidos de\s+grandes dimensiones o que requieran transporte especial pueden tener un\s+coste adicional\./s
 );
 
 assert.match(announcement, /const \[isOpen, setIsOpen\] = useState\(false\)/);
@@ -97,7 +97,7 @@ assert.match(
   /@media \(max-width: 380px\)[\s\S]*?\.mw-announcement__copy\s*{[^}]*font-size:\s*0\.76rem/s
 );
 
-assert.match(checkoutService, /SHIPPING_THRESHOLD = 150\.0/);
+assert.match(checkoutService, /SHIPPING_THRESHOLD = 170\.0/);
 assert.ok(
   checkoutService.indexOf("if has_type_b:") <
     checkoutService.indexOf("if subtotal >= SHIPPING_THRESHOLD:")

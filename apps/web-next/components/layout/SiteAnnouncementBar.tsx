@@ -52,7 +52,7 @@ export function SiteAnnouncementBar() {
   return (
     <aside className="mw-announcement" aria-label="Información sobre envíos">
       <div className="mw-announcement__inner">
-        <p className="mw-announcement__copy">Envío gratis a partir de 150 €</p>
+        <p className="mw-announcement__copy">Envío gratis a partir de 170 €</p>
         <div
           className="mw-announcement__popover"
           data-open={isOpen}
@@ -90,7 +90,7 @@ export function SiteAnnouncementBar() {
             id={popoverId}
           >
             <p>
-              Envío gratuito en pedidos estándar a partir de 150 €. Los pedidos de
+              Envío gratuito en pedidos estándar a partir de 170 €. Los pedidos de
               grandes dimensiones o que requieran transporte especial pueden tener un
               coste adicional.
             </p>
