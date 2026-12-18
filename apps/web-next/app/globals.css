@@ -1915,6 +1915,11 @@ textarea:focus-visible {
   color: #fff;
 }
 
+.mw-product-card__badge.mw-product-card__badge--discount {
+  padding: 7px 14px;
+  font-size: 18px;
+}
+
 .mw-product-card__badge--new-design {
   background: var(--mw-accent);
   color: #fff;
