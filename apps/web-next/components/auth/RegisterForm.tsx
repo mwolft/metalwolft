@@ -64,11 +64,11 @@ export function RegisterForm({ nextPath }: RegisterFormProps) {
         throw new Error(payload?.message || "No se pudo crear la cuenta. Inténtalo de nuevo.");
       }
 
-      if (!payload?.access_token || !payload.results) {
+      if (!payload?.results) {
         throw new Error("Respuesta de registro inválida. Inténtalo de nuevo.");
       }
 
-      await saveSession(payload.access_token, payload.results);
+      await saveSession(payload.results);
       const destination = getSafeInternalPath(nextPath);
 
       setFeedback({

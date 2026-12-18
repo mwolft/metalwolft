@@ -9,7 +9,7 @@ const read = (file) => readFileSync(path.join(root, file), "utf8");
 test("login and registration use the same Google Identity Services component", () => {
   assert.match(read("app/login/page.tsx"), /<GoogleIdentityButton mode="login" nextPath={nextPath} \/>/);
   assert.match(read("app/registro/page.tsx"), /<GoogleIdentityButton mode="login" nextPath={nextPath} \/>/);
-  assert.match(read("components/auth/GoogleIdentityButton.tsx"), /saveSession\(payload\.access_token, payload\.results\)/);
+  assert.match(read("components/auth/GoogleIdentityButton.tsx"), /saveSession\(payload\.results\)/);
   assert.match(read("components/auth/GoogleIdentityButton.tsx"), /router\.replace\(getSafeInternalPath\(nextPath\)\)/);
 });
 
