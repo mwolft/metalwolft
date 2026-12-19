@@ -5,6 +5,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
 
@@ -98,23 +99,29 @@ class PredeployPaintInventoryTests(unittest.TestCase):
         ]
 
         connection = engine.connect.return_value.__enter__.return_value
-        def query(statement, parameters=None):
-            if "pg_trigger" in str(statement):
-                return [("paint_movements_nonnegative", "O"), ("paint_movements_immutable", "O")]
-            result = Mock()
-            result.scalar_one.return_value = 0
-            return result
-        connection.execute.side_effect = query
+        sqlite = create_engine("sqlite://")
+        with sqlite.connect() as real_connection:
+            enabled = ["O"]
 
-        with patch.object(predeploy, "inspect", return_value=schema), patch.object(
-            predeploy, "current_revision", return_value=predeploy.TARGET_REVISION
-        ):
-            predeploy.verify_integrity(engine, require_empty=True)
-            connection.execute.side_effect = lambda statement, parameters=None: (
-                [("paint_movements_nonnegative", "D"), ("paint_movements_immutable", "O")]
-            )
-            with self.assertRaisesRegex(predeploy.PredeployError, "triggers"):
-                predeploy.verify_integrity(engine, require_empty=False)
+            def query(statement, parameters=None):
+                if "pg_trigger" in str(statement):
+                    return real_connection.execute(text(
+                        "SELECT 'paint_movements_nonnegative' AS tgname, :enabled AS tgenabled "
+                        "UNION ALL SELECT 'paint_movements_immutable', 'O'"
+                    ), {"enabled": enabled[0]})
+                result = Mock()
+                result.scalar_one.return_value = 0
+                return result
+
+            connection.execute.side_effect = query
+            with patch.object(predeploy, "inspect", return_value=schema), patch.object(
+                predeploy, "current_revision", return_value=predeploy.TARGET_REVISION
+            ):
+                predeploy.verify_integrity(engine, require_empty=True)
+                enabled[0] = "D"
+                with self.assertRaisesRegex(predeploy.PredeployError, "triggers"):
+                    predeploy.verify_integrity(engine, require_empty=False)
+        sqlite.dispose()
 
     def test_main_fails_closed_when_app_cannot_load(self):
         with patch.dict("sys.modules", {"app": None}):

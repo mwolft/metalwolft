@@ -94,10 +94,10 @@ def verify_integrity(engine, *, require_empty):
             raise PredeployError(f"Paint reference foreign key is missing on {table}")
 
     with engine.connect() as connection:
-        triggers = dict(connection.execute(text("""
+        triggers = {row[0]: row[1] for row in connection.execute(text("""
             SELECT tgname, tgenabled FROM pg_trigger
             WHERE tgrelid = to_regclass('public.paint_movements') AND NOT tgisinternal
-        """)))
+        """))}
         if not all(triggers.get(name) == "O" for name in (
             "paint_movements_nonnegative", "paint_movements_immutable"
         )):
