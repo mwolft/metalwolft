@@ -15,9 +15,9 @@ from flask_admin import Admin
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from api.admin import PaintInventoryAdminView  # noqa: E402
+from api.admin import PaintColorLinkAdminView, PaintInventoryAdminView, PaintReferenceAdminView  # noqa: E402
 from api.admin_csrf import submitted_admin_csrf_token, valid_admin_csrf_token  # noqa: E402
-from api.models import db, PaintMovement, PaintReference  # noqa: E402
+from api.models import db, PaintColorLink, PaintMovement, PaintReference  # noqa: E402
 from api.paint_inventory import paint_stock_liters  # noqa: E402
 
 
@@ -27,9 +27,12 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.app.config.update(SECRET_KEY="synthetic-test-secret", TESTING=True,
                                SQLALCHEMY_DATABASE_URI="sqlite:///:memory:", SQLALCHEMY_TRACK_MODIFICATIONS=False)
         db.init_app(self.app)
-        Admin(self.app, template_mode="bootstrap3").add_view(
+        admin = Admin(self.app, template_mode="bootstrap3")
+        admin.add_view(
             PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory", category="Inventario")
         )
+        admin.add_view(PaintReferenceAdminView(PaintReference, db.session, name="Pinturas"))
+        admin.add_view(PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales"))
 
         @self.app.before_request
         def protect_writes():
@@ -72,6 +75,26 @@ class PaintInventoryAdminTest(unittest.TestCase):
     def post(self, kind, values):
         path, hidden = self.form(kind)
         return self.client.post(path, headers=self.headers, data={**hidden, **values}), hidden
+
+    def test_paint_views_use_spanish_labels_and_actions(self):
+        listing = self.client.get('/admin/paintreference/', headers=self.headers)
+        creation = self.client.get('/admin/paintreference/new/', headers=self.headers)
+        colors = self.client.get('/admin/paintcolorlink/', headers=self.headers)
+        self.assertEqual((listing.status_code, creation.status_code, colors.status_code), (200, 200, 200))
+        for label in ('Marca y gama', 'Nombre del color', 'Código RAL', 'Acabado', 'Textura',
+                      'Tipo de pintura', 'Categoría', 'Formato de compra (L)', 'Stock mínimo (L)',
+                      'Proveedor', 'Observaciones', 'Activa'):
+            self.assertIn(label, creation.get_data(as_text=True))
+        self.assertIn('Color comercial', colors.get_data(as_text=True))
+        self.assertEqual(PaintColorLinkAdminView.column_labels['reference'], 'Pintura')
+        self.assertIn('Crear', listing.get_data(as_text=True))
+
+    def test_dashboard_places_paint_after_manufacturing_and_handles_plural(self):
+        template = (Path(__file__).resolve().parents[1] / 'src/templates/admin/dashboard.html').read_text(encoding='utf-8')
+        self.assertLess(template.index('PENDIENTES DE FABRICAR'), template.index('Pinturas y aprovisionamiento'))
+        self.assertLess(template.index('Pinturas y aprovisionamiento'), template.index('Actividad comercial'))
+        self.assertIn("'línea' if color['details']|length == 1 else 'líneas'", template)
+        self.assertNotIn('({{ color.code }})', template)
 
     def test_auth_csrf_operations_and_history(self):
         self.assertEqual(self.client.get("/admin/paintinventory/").status_code, 401)

@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 import calendar
+import gettext
 from datetime import date
 from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
@@ -13,6 +14,7 @@ from urllib.parse import urlsplit
 
 from flask import request, Response, current_app, send_file, flash, redirect, session, url_for, render_template, jsonify, has_request_context
 from flask_admin import Admin, AdminIndexView, BaseView, expose
+from flask_admin import translations as admin_translations
 from flask_admin.actions import action
 from markupsafe import Markup, escape
 from flask_admin.contrib.sqla import ModelView
@@ -21,6 +23,7 @@ from flask_admin.form import RenderTemplateWidget, SecureForm
 from api.admin_csrf import issue_admin_csrf_token, valid_admin_csrf_token
 from flask_admin.model.template import EndpointLinkRowAction
 from wtforms import Form, validators
+from wtforms.i18n import get_translations as get_wtforms_translations
 from wtforms.fields import (
     BooleanField,
     DateField,
@@ -953,21 +956,62 @@ class SafeModelView(SecureModelView):
     action_disallowed_list = []   # asegura que 'delete' esté permitido
 
 
-class PaintReferenceAdminView(SafeModelView):
+_PAINT_ADMIN_TRANSLATIONS = gettext.translation(
+    'admin', admin_translations.__path__[0], languages=['es']
+)
+
+
+def _paint_gettext(message, **variables):
+    translated = _PAINT_ADMIN_TRANSLATIONS.gettext(message)
+    return translated % variables if variables else translated
+
+
+def _paint_ngettext(singular, plural, count, **variables):
+    variables.setdefault('num', count)
+    return _PAINT_ADMIN_TRANSLATIONS.ngettext(singular, plural, count) % variables
+
+
+class PaintSpanishForm(SecureForm):
+    def _get_translations(self):
+        return get_wtforms_translations(['es'])
+
+
+class PaintSpanishViewMixin:
+    def render(self, template, **kwargs):
+        self._template_args['_gettext'] = _paint_gettext
+        self._template_args['_ngettext'] = _paint_ngettext
+        return super().render(template, **kwargs)
+
+
+class PaintReferenceAdminView(PaintSpanishViewMixin, SafeModelView):
     can_delete = False
+    form_base_class = PaintSpanishForm
     column_list = ("id", "brand_range", "color_name", "ral_code", "finish", "texture", "paint_type", "category", "purchase_format_liters", "minimum_stock_liters", "supplier", "is_active")
+    column_labels = {
+        'id': 'Identificador', 'brand_range': 'Marca y gama', 'color_name': 'Nombre del color',
+        'ral_code': 'Código RAL', 'finish': 'Acabado', 'texture': 'Textura',
+        'paint_type': 'Tipo de pintura', 'category': 'Categoría',
+        'purchase_format_liters': 'Formato de compra (L)',
+        'minimum_stock_liters': 'Stock mínimo (L)', 'supplier': 'Proveedor',
+        'notes': 'Observaciones', 'is_active': 'Activa',
+    }
     form_excluded_columns = ("color_links", "movements")
     form_args = {
-        "purchase_format_liters": {"validators": [validators.NumberRange(min=Decimal("0.001"))]},
-        "minimum_stock_liters": {"validators": [validators.NumberRange(min=Decimal("0"))]},
+        "purchase_format_liters": {"validators": [validators.NumberRange(min=Decimal("0.001"), message='Introduce un formato de compra mayor que cero.')]},
+        "minimum_stock_liters": {"validators": [validators.NumberRange(min=Decimal("0"), message='El stock mínimo no puede ser negativo.')]},
     }
 
     def delete_model(self, model):
         return False
 
 
-class PaintColorLinkAdminView(SafeModelView):
+class PaintColorLinkAdminView(PaintSpanishViewMixin, SafeModelView):
+    form_base_class = PaintSpanishForm
     column_list = ("reference", "commercial_color_code")
+    column_labels = {
+        'id': 'Identificador', 'reference': 'Pintura', 'reference_id': 'Pintura',
+        'commercial_color_code': 'Color comercial',
+    }
     form_choices = {
         "commercial_color_code": [(code, rule["label"]) for code, rule in CONFIGURATOR_COLORS.items()]
     }
@@ -987,7 +1031,7 @@ _PAINT_ACTIONS = {
 }
 
 
-class PaintInventoryAdminView(BaseView):
+class PaintInventoryAdminView(PaintSpanishViewMixin, BaseView):
     def is_accessible(self):
         return _admin_credentials_valid(request.authorization or {})
 
@@ -1041,7 +1085,7 @@ class PaintInventoryAdminView(BaseView):
             return ('Referencia no disponible', 404)
         if request.method == 'POST':
             if not valid_admin_csrf_token(request.form.get('csrf_token')):
-                return ('Invalid or expired CSRF token', 400)
+                return ('Token CSRF no válido o caducado', 400)
             request_key = request.form.get('request_key', '')
             if not 16 <= len(request_key) <= 64:
                 return ('Operación no válida', 400)
