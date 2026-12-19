@@ -68,7 +68,7 @@ class PaintInventoryAdminTest(unittest.TestCase):
         response = self.client.get(path, headers=self.headers)
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
-        token = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+        token = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', html).group(1)
         key = re.search(r'name="request_key" value="([^"]+)"', html).group(1)
         return path, {"csrf_token": token, "request_key": key}
 
@@ -88,6 +88,53 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.assertIn('Color comercial', colors.get_data(as_text=True))
         self.assertEqual(PaintColorLinkAdminView.column_labels['reference'], 'Pintura')
         self.assertIn('Crear', listing.get_data(as_text=True))
+
+    def test_duplicate_prefills_only_reference_fields_until_saved(self):
+        original = db.session.get(PaintReference, self.reference_id)
+        original.ral_code = 'RAL 7016'
+        original.supplier = 'Proveedor sintético'
+        original.notes = 'Observación sintética'
+        db.session.add(PaintColorLink(reference_id=self.reference_id, commercial_color_code='synthetic'))
+        db.session.commit()
+        listing = self.client.get('/admin/paintreference/', headers=self.headers)
+        self.assertIn(b'glyphicon-duplicate', listing.data)
+        self.assertIn(b'Duplicar pintura', listing.data)
+        self.assertIn(f'duplicate_id={self.reference_id}'.encode(), listing.data)
+        path = f'/admin/paintreference/new/?duplicate_id={self.reference_id}'
+        response = self.client.get(path, headers=self.headers)
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        for value in ('Synthetic', 'Grey', 'RAL 7016', 'Satin', 'Smooth', 'Powder',
+                      'esmalte', '2.500', '0.250', 'Proveedor sintético', 'Observación sintética'):
+            self.assertIn(value, html)
+        self.assertEqual(db.session.query(PaintReference).count(), 1)
+        self.assertEqual(db.session.query(PaintColorLink).count(), 1)
+        self.assertEqual(db.session.query(PaintMovement).count(), 0)
+        self.assertEqual(self.client.get('/admin/paintreference/new/?duplicate_id=999999', headers=self.headers).status_code, 404)
+
+        token = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', html).group(1)
+        saved = self.client.post(path, headers=self.headers, data={
+            'csrf_token': token, 'brand_range': 'Synthetic', 'color_name': 'Blue',
+            'ral_code': 'RAL 7016', 'finish': 'Satin', 'texture': 'Smooth',
+            'paint_type': 'Powder', 'category': 'esmalte',
+            'purchase_format_liters': '2.500', 'minimum_stock_liters': '0.250',
+            'supplier': 'Proveedor sintético', 'notes': 'Observación sintética',
+            'is_active': 'y',
+        })
+        self.assertEqual(saved.status_code, 302)
+        duplicated = db.session.query(PaintReference).filter_by(color_name='Blue').one()
+        self.assertNotEqual(duplicated.id, self.reference_id)
+        self.assertEqual(paint_stock_liters(db.session, duplicated.id), Decimal('0'))
+        self.assertEqual(duplicated.color_links, [])
+        self.assertEqual(duplicated.movements, [])
+
+    def test_reference_list_hides_unnecessary_liter_decimals(self):
+        listing = self.client.get('/admin/paintreference/', headers=self.headers)
+        html = listing.get_data(as_text=True)
+        self.assertIn('2.5', html)
+        self.assertIn('0.25', html)
+        self.assertNotIn('2.500', html)
+        self.assertNotIn('0.250', html)
 
     def test_dashboard_places_paint_after_manufacturing_and_handles_plural(self):
         template = (Path(__file__).resolve().parents[1] / 'src/templates/admin/dashboard.html').read_text(encoding='utf-8')
@@ -115,7 +162,7 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.assertEqual(self.client.get("/admin/paintinventory/").status_code, 401)
         listing = self.client.get("/admin/paintinventory/", headers=self.headers)
         self.assertEqual(listing.status_code, 200)
-        self.assertIn(b"0.000 L", listing.data)
+        self.assertIn(b"0 L", listing.data)
         path, hidden = self.form("initial")
         rejected = self.client.post(path, headers=self.headers, data={"request_key": hidden["request_key"], "quantity_liters": "1.000"})
         self.assertEqual(rejected.status_code, 400)
