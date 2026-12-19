@@ -104,9 +104,7 @@
     .admin-paint__head { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: space-between; }
     .admin-paint__summary { color: #526174; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; }
     .admin-paint__color { border-top: 1px solid #e5e7eb; padding: 9px 0; }
-    .admin-paint__color summary { color: #183b60; cursor: pointer; display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: space-between; }
-    .admin-paint__color summary:focus-visible { outline: 2px solid #b52538; outline-offset: 3px; }
-    .admin-paint__color summary::marker { content: ''; }
+    .admin-paint__color-heading { color: #183b60; display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: space-between; }
     .admin-paint__content { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px 0 2px; }
     .admin-paint__entry { background: #f5f7f9; border-radius: 4px; min-width: 0; padding: 8px 10px; }
     .admin-paint__entry small { color: #526174; display: block; }
@@ -310,9 +308,10 @@
             <p class="admin-paint__summary"><span><strong>{{ paint_production.units }}</strong> unidades previstas</span><span><strong>{{ paint_production.colors|length }}</strong> colores</span><span><strong>{{ paint_production.alert_count }}</strong> alertas</span></p>
             <h4 style="margin:0 0 5px;">Previsión de producción</h4>
             <p class="text-muted small">Pedidos pagados en pendiente, fabricación o pintura; no representa consumo previsto de litros.</p>
+            {% macro liters(value) -%}{{ ('%.3f'|format(value)).rstrip('0').rstrip('.') or '0' }}{%- endmacro %}
             {% for color in paint_production.colors %}
-            <details class="admin-paint__color">
-                <summary><strong>{{ color.label }}</strong><span>{{ color.units }} uds. · {{ color['details']|length }} {{ 'línea' if color['details']|length == 1 else 'líneas' }}</span></summary>
+            <div class="admin-paint__color">
+                <div class="admin-paint__color-heading"><strong>{{ color.label }}</strong><span>{{ color.units }} uds. · {{ color['details']|length }} {{ 'línea' if color['details']|length == 1 else 'líneas' }}</span></div>
                 <div class="admin-paint__content">
                     <div>
                         <strong>Pedidos y modelos</strong>
@@ -323,14 +322,14 @@
                     <div>
                         <strong>Referencias de pintura</strong>
                         {% for reference in color.references %}
-                        <div class="admin-paint__entry"><strong>{{ reference.name }}</strong><small>{{ reference.stock }} L disponibles · mínimo {{ reference.minimum }} L · {{ reference.status }}</small><span class="admin-paint__links"><a href="{{ reference.history_url }}">Histórico</a><a href="{{ reference.purchase_url }}">Registrar compra</a></span></div>
+                        <div class="admin-paint__entry"><strong>{{ reference.name }}</strong><small>{{ liters(reference.stock) }} L disponibles · mínimo {{ liters(reference.minimum) }} L · {{ reference.status }}</small><span class="admin-paint__links"><a href="{{ reference.history_url }}">Histórico</a><a href="{{ reference.purchase_url }}">Registrar compra</a></span></div>
                         {% else %}<p class="text-warning">Sin referencia vinculada a este color.</p>{% endfor %}
                     </div>
                 </div>
-            </details>
+            </div>
             {% else %}<p class="text-muted">No hay unidades previstas en estos estados.</p>{% endfor %}
             {% if paint_production.alerts %}
-            <div class="admin-paint__alerts"><strong>Existencias que requieren atención, con o sin pedidos previstos</strong><ul>{% for reference in paint_production.alerts %}<li><a href="{{ reference.history_url }}">{{ reference.name }}</a> · {{ reference.stock }} L · {{ reference.status }}</li>{% endfor %}</ul></div>
+            <div class="admin-paint__alerts"><strong>Existencias que requieren atención, con o sin pedidos previstos</strong><ul>{% for reference in paint_production.alerts %}<li><a href="{{ reference.history_url }}">{{ reference.name }}</a> · {{ liters(reference.stock) }} L · {{ reference.status }}</li>{% endfor %}</ul></div>
             {% endif %}
         </div>
     </section>
