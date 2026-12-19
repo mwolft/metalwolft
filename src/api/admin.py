@@ -41,9 +41,10 @@ from .models import (
     AccountingEntry, SupplierInvoice, SupplierInvoiceDocument, SupplierInvoiceExtraction,
     SupplierInvoiceTaxBreakdown,
     ManualInvoiceDraft, ManualInvoiceDraftLine, ManualOrderDraft, ManualOrderDraftLine,
-    WorkOrder, CheckoutSessions, PaintReference, PaintColorLink,
+    WorkOrder, CheckoutSessions, PaintReference, PaintColorLink, PaintMovement,
     ConfirmedOrderContext, CustomerPhotoRequest, CustomerPhotoFollowupNote,
 )
+from api.paint_inventory import paint_stock_liters, record_paint_movement, record_paint_purchase, record_paint_count
 from api.accounting_excel_service import (
     AccountingExcelExportError,
     export_sales_accounting_entries,
@@ -973,6 +974,128 @@ class PaintColorLinkAdminView(SafeModelView):
         if model.commercial_color_code not in CONFIGURATOR_COLORS:
             raise ValueError("El color comercial no existe.")
         return super().on_model_change(form, model, is_created)
+
+
+_PAINT_ACTIONS = {
+    "initial": "Inventario inicial",
+    "purchase": "Entrada por compra",
+    "consumption": "Consumo",
+    "loss": "Pérdida o desperdicio",
+    "count": "Ajuste por recuento",
+}
+
+
+class PaintInventoryAdminView(BaseView):
+    def is_accessible(self):
+        return _admin_credentials_valid(request.authorization or {})
+
+    def inaccessible_callback(self, name, **kwargs):
+        return Response('Login required', 401, {'WWW-Authenticate': 'Basic realm="Login Required"'})
+
+    @expose('/')
+    def index(self):
+        rows = db.session.execute(
+            db.select(PaintReference, func.coalesce(func.sum(PaintMovement.quantity_liters), 0), func.count(PaintMovement.id))
+            .outerjoin(PaintMovement, PaintMovement.reference_id == PaintReference.id)
+            .where(PaintReference.is_active.is_(True))
+            .group_by(PaintReference.id)
+            .order_by(PaintReference.brand_range, PaintReference.color_name, PaintReference.id)
+        ).all()
+        return self.render('admin/paint_inventory.html', rows=[
+            {
+                'reference': reference,
+                'stock': Decimal(stock).quantize(Decimal('0.001')),
+                'status': 'Agotado' if not stock else 'Stock bajo' if stock <= reference.minimum_stock_liters else 'Disponible',
+                'movement_count': movement_count,
+            }
+            for reference, stock, movement_count in rows
+        ])
+
+    @expose('/<int:reference_id>/historico/')
+    def history(self, reference_id):
+        reference = db.session.get(PaintReference, reference_id)
+        if reference is None:
+            return ('Referencia no encontrada', 404)
+        movements = db.session.execute(
+            db.select(PaintMovement).where(PaintMovement.reference_id == reference_id)
+            .order_by(PaintMovement.occurred_at.desc(), PaintMovement.id.desc())
+        ).scalars().all()
+        from zoneinfo import ZoneInfo
+        return self.render('admin/paint_inventory_history.html', reference=reference, movements=[
+            {
+                'movement': movement,
+                'date': (movement.occurred_at.replace(tzinfo=timezone.utc) if movement.occurred_at.tzinfo is None else movement.occurred_at)
+                .astimezone(ZoneInfo('Europe/Madrid')).strftime('%d/%m/%Y %H:%M'),
+            }
+            for movement in movements
+        ])
+
+    @expose('/<int:reference_id>/<kind>/', methods=['GET', 'POST'])
+    def record(self, reference_id, kind):
+        if kind not in _PAINT_ACTIONS:
+            return ('Operación no disponible', 404)
+        reference = db.session.get(PaintReference, reference_id)
+        if reference is None or not reference.is_active:
+            return ('Referencia no disponible', 404)
+        if request.method == 'POST':
+            if not valid_admin_csrf_token(request.form.get('csrf_token')):
+                return ('Invalid or expired CSRF token', 400)
+            request_key = request.form.get('request_key', '')
+            if not 16 <= len(request_key) <= 64:
+                return ('Operación no válida', 400)
+            existing = db.session.scalar(db.select(PaintMovement).where(PaintMovement.request_key == request_key))
+            if existing is not None:
+                if existing.reference_id != reference_id:
+                    return ('Operación no válida', 400)
+                flash('Esta operación ya estaba registrada.', 'info')
+                return redirect(self.get_url('.history', reference_id=reference_id))
+            try:
+                reason = (request.form.get('reason') or _PAINT_ACTIONS[kind]).strip()
+                if kind == 'purchase':
+                    movement = record_paint_purchase(
+                        db.session, reference_id=reference_id,
+                        bottle_count=request.form.get('bottle_count'),
+                        capacity_liters=request.form.get('capacity_liters'),
+                        acquisition_cost=request.form.get('acquisition_cost') or None,
+                        reason=reason, request_key=request_key,
+                    )
+                elif kind == 'count':
+                    movement = record_paint_count(
+                        db.session, reference_id=reference_id,
+                        observed_liters=request.form.get('observed_liters'),
+                        reason=reason, request_key=request_key,
+                    )
+                else:
+                    quantity = request.form.get('quantity_liters')
+                    if kind in {'consumption', 'loss'}:
+                        quantity = -Decimal(quantity)
+                    movement = record_paint_movement(
+                        db.session, reference_id=reference_id, movement_type=kind,
+                        quantity_liters=quantity, reason=reason, request_key=request_key,
+                    )
+                db.session.commit()
+            except (ValueError, TypeError, InvalidOperation, IntegrityError) as exc:
+                db.session.rollback()
+                duplicate = db.session.scalar(db.select(PaintMovement).where(PaintMovement.request_key == request_key))
+                if duplicate is not None and duplicate.reference_id == reference_id:
+                    flash('Esta operación ya estaba registrada.', 'info')
+                    return redirect(self.get_url('.history', reference_id=reference_id))
+                flash('No se pudo registrar el movimiento: comprueba los datos y el saldo disponible.', 'error')
+                current_app.logger.info('Paint inventory operation rejected: %s', type(exc).__name__)
+                return self._render_record(reference, kind, status=400)
+            if movement is None:
+                flash('El recuento coincide con el saldo: no se creó ningún movimiento.', 'info')
+            else:
+                flash(f'Movimiento registrado. Saldo anterior: {movement.previous_stock_liters:.3f} L. Saldo nuevo: {movement.resulting_stock_liters:.3f} L.', 'success')
+            return redirect(self.get_url('.history', reference_id=reference_id))
+        return self._render_record(reference, kind)
+
+    def _render_record(self, reference, kind, *, status=200):
+        return self.render(
+            'admin/paint_inventory_record.html', reference=reference, kind=kind,
+            action_label=_PAINT_ACTIONS[kind], current_stock=paint_stock_liters(db.session, reference.id),
+            csrf_token=issue_admin_csrf_token(), request_key=secrets.token_urlsafe(32),
+        ), status
 
 
 class DeliveryEstimateCacheInvalidationMixin:
@@ -6412,6 +6535,7 @@ def setup_admin(app):
     admin.add_view(SafeModelView(ProductImages, db.session, name="Imágenes de producto", category="Catálogo"))
     admin.add_view(PaintReferenceAdminView(PaintReference, db.session, name="Pinturas", category="Inventario"))
     admin.add_view(PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales", category="Inventario"))
+    admin.add_view(PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory", category="Inventario"))
 
     admin.add_view(OrderAdminView(Orders, db.session, name="Pedidos", category="Ventas"))
     admin.add_view(CommercialAnalyticsView(name="Analítica comercial", endpoint="commercialanalytics"))

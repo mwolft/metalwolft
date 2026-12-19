@@ -1,0 +1,36 @@
+{% extends 'admin/master.html' %}
+{% block head_css %}{{ super() }}<link href="{{ url_for('static', filename='admin/paint_inventory.css') }}" rel="stylesheet">{% endblock %}
+{% block body %}
+<section class="container-fluid mw-paint-inventory">
+  <h1>Stock de pinturas</h1>
+  <p class="text-muted">Existencias en litros. El saldo se calcula a partir de los movimientos registrados.</p>
+  <div class="table-responsive">
+    <table class="table table-striped table-condensed mw-paint-inventory__table">
+      <thead><tr><th>Referencia</th><th>Color / acabado</th><th>Stock actual</th><th>Mínimo</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td data-label="Referencia"><strong>{{ row.reference.brand_range }}</strong><br><span class="text-muted">{{ row.reference.paint_type }} · {{ row.reference.category }}</span></td>
+          <td data-label="Color / acabado">{{ row.reference.color_name }}{% if row.reference.ral_code %} · {{ row.reference.ral_code }}{% endif %}<br><span class="text-muted">{{ row.reference.finish }} · {{ row.reference.texture }}</span></td>
+          <td data-label="Stock actual"><strong>{{ '%.3f'|format(row.stock) }} L</strong></td>
+          <td data-label="Mínimo">{{ '%.3f'|format(row.reference.minimum_stock_liters) }} L</td>
+          <td data-label="Estado"><span class="label {% if row.status == 'Agotado' %}label-danger{% elif row.status == 'Stock bajo' %}label-warning{% else %}label-success{% endif %}">{{ row.status }}</span></td>
+          <td data-label="Acciones">
+            <div class="mw-paint-inventory__actions" role="group" aria-label="Acciones para {{ row.reference.color_name }}">
+              {% if not row.movement_count %}<a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='initial') }}">Inicial</a>{% endif %}
+              <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='purchase') }}">Compra</a>
+              <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='consumption') }}">Consumo</a>
+              <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='loss') }}">Pérdida</a>
+              <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='count') }}">Recuento</a>
+              <a class="btn btn-default" href="{{ get_url('.history', reference_id=row.reference.id) }}">Histórico</a>
+            </div>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="text-muted">No hay referencias activas. Añádelas en Inventario → Pinturas.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

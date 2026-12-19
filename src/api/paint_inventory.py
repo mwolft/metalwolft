@@ -34,7 +34,7 @@ def paint_stock_liters(session, reference_id):
     return Decimal(total).quantize(LITER)
 
 
-def record_paint_movement(session, *, reference_id, movement_type, quantity_liters, reason, acquisition_cost=None):
+def record_paint_movement(session, *, reference_id, movement_type, quantity_liters, reason, acquisition_cost=None, request_key=None):
     """Lock the reference row before reading the balance; caller commits the transaction."""
     quantity = _decimal(quantity_liters)
     if quantity == 0 or (
@@ -43,11 +43,13 @@ def record_paint_movement(session, *, reference_id, movement_type, quantity_lite
         movement_type in NEGATIVE_TYPES and quantity > 0
     ) or movement_type not in POSITIVE_TYPES | NEGATIVE_TYPES | {"adjustment"}:
         raise ValueError("Invalid paint movement direction or type.")
-    if not isinstance(reason, str) or not reason.strip():
-        raise ValueError("A reason is required.")
+    if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 255:
+        raise ValueError("A valid reason of at most 255 characters is required.")
     cost = None if acquisition_cost is None else _decimal(acquisition_cost, places=Decimal("0.01"))
     if cost is not None and cost < 0:
         raise ValueError("Acquisition cost cannot be negative.")
+    if request_key is not None and (not isinstance(request_key, str) or not 16 <= len(request_key) <= 64):
+        raise ValueError("Invalid operation key.")
 
     # PostgreSQL serializes all writers for this reference through this row lock.
     reference = session.scalar(
@@ -55,7 +57,12 @@ def record_paint_movement(session, *, reference_id, movement_type, quantity_lite
     )
     if reference is None:
         raise ValueError("Paint reference not found.")
-    if paint_stock_liters(session, reference_id) + quantity < 0:
+    previous_stock = paint_stock_liters(session, reference_id)
+    if movement_type == "initial" and session.scalar(
+        select(func.count(PaintMovement.id)).where(PaintMovement.reference_id == reference_id)
+    ):
+        raise ValueError("Initial inventory can only be recorded before other movements.")
+    if previous_stock + quantity < 0:
         raise ValueError("Paint stock cannot become negative.")
 
     movement = PaintMovement(
@@ -64,7 +71,44 @@ def record_paint_movement(session, *, reference_id, movement_type, quantity_lite
         quantity_liters=quantity,
         reason=reason.strip(),
         acquisition_cost=cost,
+        request_key=request_key,
     )
     session.add(movement)
     session.flush()
+    movement.previous_stock_liters = previous_stock
+    movement.resulting_stock_liters = previous_stock + quantity
     return movement
+
+
+def record_paint_purchase(session, *, reference_id, bottle_count, capacity_liters, reason, acquisition_cost=None, request_key=None):
+    try:
+        count = int(bottle_count)
+    except (TypeError, ValueError):
+        raise ValueError("Invalid bottle count.") from None
+    if str(count) != str(bottle_count).strip() or count <= 0:
+        raise ValueError("Bottle count must be a positive whole number.")
+    capacity = _decimal(capacity_liters)
+    if capacity <= 0:
+        raise ValueError("Bottle capacity must be positive.")
+    return record_paint_movement(
+        session, reference_id=reference_id, movement_type="purchase",
+        quantity_liters=capacity * count, reason=reason,
+        acquisition_cost=acquisition_cost, request_key=request_key,
+    )
+
+
+def record_paint_count(session, *, reference_id, observed_liters, reason, request_key=None):
+    observed = _decimal(observed_liters)
+    if observed < 0:
+        raise ValueError("Observed stock cannot be negative.")
+    # Lock before computing the difference; never trust a balance shown in the form.
+    reference = session.scalar(select(PaintReference).where(PaintReference.id == reference_id).with_for_update())
+    if reference is None:
+        raise ValueError("Paint reference not found.")
+    difference = observed - paint_stock_liters(session, reference_id)
+    if difference == 0:
+        return None
+    return record_paint_movement(
+        session, reference_id=reference_id, movement_type="adjustment",
+        quantity_liters=difference, reason=reason, request_key=request_key,
+    )

@@ -73,6 +73,7 @@ class FlaskAdminNavigationTest(unittest.TestCase):
                 ("Catálogo", "Imágenes de producto"),
                 ("Inventario", "Pinturas"),
                 ("Inventario", "Colores comerciales"),
+                ("Inventario", "Stock de pinturas"),
                 ("Ventas", "Pedidos"),
                 (None, "Analítica comercial"),
                 ("Ventas", "Fotografías de clientes"),

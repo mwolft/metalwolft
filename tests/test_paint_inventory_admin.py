@@ -1,0 +1,111 @@
+"""Synthetic Flask-Admin inventory workflow, with no external services."""
+
+import base64
+import re
+import sys
+import unittest
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
+
+from flask import Flask, request
+from flask_admin import Admin
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from api.admin import PaintInventoryAdminView  # noqa: E402
+from api.admin_csrf import submitted_admin_csrf_token, valid_admin_csrf_token  # noqa: E402
+from api.models import db, PaintMovement, PaintReference  # noqa: E402
+from api.paint_inventory import paint_stock_liters  # noqa: E402
+
+
+class PaintInventoryAdminTest(unittest.TestCase):
+    def setUp(self):
+        self.app = Flask(__name__, template_folder="../src/templates", static_folder="../src/static")
+        self.app.config.update(SECRET_KEY="synthetic-test-secret", TESTING=True,
+                               SQLALCHEMY_DATABASE_URI="sqlite:///:memory:", SQLALCHEMY_TRACK_MODIFICATIONS=False)
+        db.init_app(self.app)
+        Admin(self.app, template_mode="bootstrap3").add_view(
+            PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory", category="Inventario")
+        )
+
+        @self.app.before_request
+        def protect_writes():
+            if request.path.startswith("/admin/") and request.method == "POST":
+                if not valid_admin_csrf_token(submitted_admin_csrf_token()):
+                    return "Invalid or expired CSRF token", 400
+
+        self.credentials = patch.multiple("api.admin", ADMIN_USER="synthetic-admin", ADMIN_PW="synthetic-password")
+        self.credentials.start()
+        self.context = self.app.app_context()
+        self.context.push()
+        db.create_all()
+        item = PaintReference(
+            brand_range="Synthetic", color_name="Grey", finish="Satin", texture="Smooth",
+            paint_type="Powder", category="esmalte", purchase_format_liters=Decimal("2.500"),
+            minimum_stock_liters=Decimal("0.250"), is_active=True,
+        )
+        db.session.add(item)
+        db.session.commit()
+        self.reference_id = item.id
+        basic = base64.b64encode(b"synthetic-admin:synthetic-password").decode()
+        self.client = self.app.test_client()
+        self.headers = {"Authorization": f"Basic {basic}"}
+
+    def tearDown(self):
+        db.session.remove()
+        db.drop_all()
+        self.context.pop()
+        self.credentials.stop()
+
+    def form(self, kind):
+        path = f"/admin/paintinventory/{self.reference_id}/{kind}/"
+        response = self.client.get(path, headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+        key = re.search(r'name="request_key" value="([^"]+)"', html).group(1)
+        return path, {"csrf_token": token, "request_key": key}
+
+    def post(self, kind, values):
+        path, hidden = self.form(kind)
+        return self.client.post(path, headers=self.headers, data={**hidden, **values}), hidden
+
+    def test_auth_csrf_operations_and_history(self):
+        self.assertEqual(self.client.get("/admin/paintinventory/").status_code, 401)
+        listing = self.client.get("/admin/paintinventory/", headers=self.headers)
+        self.assertEqual(listing.status_code, 200)
+        self.assertIn(b"0.000 L", listing.data)
+        path, hidden = self.form("initial")
+        rejected = self.client.post(path, headers=self.headers, data={"request_key": hidden["request_key"], "quantity_liters": "1.000"})
+        self.assertEqual(rejected.status_code, 400)
+        invalid = self.client.post(path, headers=self.headers, data={**hidden, "csrf_token": "invalid", "quantity_liters": "1.000"})
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(db.session.query(PaintMovement).count(), 0)
+        first = self.client.post(path, headers=self.headers, data={**hidden, "quantity_liters": "1.000"})
+        self.assertEqual(first.status_code, 302)
+        with self.client.session_transaction() as browser_session:
+            self.assertTrue(any("Saldo anterior: 0.000 L. Saldo nuevo: 1.000 L." in message for _, message in browser_session.get("_flashes", [])))
+        duplicate = self.client.post(path, headers=self.headers, data={**hidden, "quantity_liters": "1.000"})
+        self.assertEqual(duplicate.status_code, 302)
+        self.assertEqual(db.session.query(PaintMovement).count(), 1)
+        self.assertNotIn(b">Inicial</a>", self.client.get("/admin/paintinventory/", headers=self.headers).data)
+
+        purchase, _ = self.post("purchase", {"bottle_count": "2", "capacity_liters": "0.250", "acquisition_cost": "12.30"})
+        self.assertEqual(purchase.status_code, 302)
+        self.assertEqual(self.post("consumption", {"quantity_liters": "0.500"})[0].status_code, 302)
+        self.assertEqual(self.post("loss", {"quantity_liters": "0.250"})[0].status_code, 302)
+        self.assertEqual(self.post("count", {"observed_liters": "0.400"})[0].status_code, 302)
+        self.assertEqual(paint_stock_liters(db.session, self.reference_id), Decimal("0.400"))
+        self.assertEqual(db.session.query(PaintMovement).count(), 5)
+        self.assertEqual(self.post("consumption", {"quantity_liters": "1.000"})[0].status_code, 400)
+        self.assertEqual(db.session.query(PaintMovement).count(), 5)
+        history = self.client.get(f"/admin/paintinventory/{self.reference_id}/historico/", headers=self.headers)
+        self.assertEqual(history.status_code, 200)
+        self.assertIn(b"12.30", history.data)
+        self.assertIn(b"-0.350", history.data)
+
+
+if __name__ == "__main__":
+    unittest.main()

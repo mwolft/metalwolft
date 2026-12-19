@@ -127,6 +127,10 @@ class PaintInventoryMigrationTest(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("paint_migration", path)
         migration = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(migration)
+        next_path = ROOT / "src/migrations/versions/e9f0a1b2c3d4_paint_movement_idempotency.py"
+        next_spec = importlib.util.spec_from_file_location("paint_idempotency_migration", next_path)
+        next_migration = importlib.util.module_from_spec(next_spec)
+        next_spec.loader.exec_module(next_migration)
         with tempfile.TemporaryDirectory() as directory:
             engine = create_engine(f"sqlite:///{Path(directory) / 'paint-test.db'}")
             with engine.begin() as connection:
@@ -135,16 +139,22 @@ class PaintInventoryMigrationTest(unittest.TestCase):
                 context = MigrationContext.configure(connection)
                 operations = Operations(context)
                 original_op = migration.op
+                next_original_op = next_migration.op
                 migration.op = operations
+                next_migration.op = operations
                 try:
                     migration.upgrade()
+                    next_migration.upgrade()
                     self.assertTrue({"paint_references", "paint_color_links", "paint_movements"}.issubset(inspect(connection).get_table_names()))
+                    self.assertIn("request_key", {column["name"] for column in inspect(connection).get_columns("paint_movements")})
                     self.assertEqual(connection.scalar(text("SELECT id FROM existing_orders_marker")), 42)
+                    next_migration.downgrade()
                     migration.downgrade()
                     self.assertEqual(connection.scalar(text("SELECT id FROM existing_orders_marker")), 42)
                     self.assertFalse("paint_references" in inspect(connection).get_table_names())
                 finally:
                     migration.op = original_op
+                    next_migration.op = next_original_op
             engine.dispose()
 
 

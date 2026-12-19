@@ -1421,6 +1421,7 @@ class PaintColorLink(db.Model):
 class PaintMovement(db.Model):
     __tablename__ = "paint_movements"
     __table_args__ = (
+        db.Index("uq_paint_movements_request_key", "request_key", unique=True),
         db.CheckConstraint("quantity_liters <> 0", name="ck_paint_movement_nonzero"),
         db.CheckConstraint(
             "(movement_type IN ('initial', 'purchase') AND quantity_liters > 0) OR "
@@ -1438,6 +1439,7 @@ class PaintMovement(db.Model):
     occurred_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
     reason = db.Column(db.String(255), nullable=False)
     acquisition_cost = db.Column(db.Numeric(12, 2), nullable=True)
+    request_key = db.Column(db.String(64), nullable=True)
     reference = db.relationship("PaintReference", back_populates="movements")
 
 
