@@ -74,6 +74,10 @@ class PredeployPaintInventoryTests(unittest.TestCase):
             with self.assertRaisesRegex(predeploy.PredeployError, "exit 9"):
                 predeploy.upgrade_to_target()
         self.assertTrue(process.call_args.kwargs["capture_output"])
+        self.assertEqual(
+            process.call_args.args[0],
+            [predeploy.sys.executable, "-m", "flask", "--app", "app", "db", "upgrade", "-d", "migrations", predeploy.TARGET_REVISION],
+        )
 
     def test_integrity_checks_schema_triggers_and_empty_tables(self):
         engine = MagicMock()

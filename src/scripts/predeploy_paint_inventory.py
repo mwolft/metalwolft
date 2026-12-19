@@ -129,7 +129,7 @@ def run(engine, upgrade):
 
 def upgrade_to_target():
     result = subprocess.run(
-        [sys.executable, "-m", "flask", "--app", "app", "db", "-d", "migrations", "upgrade", TARGET_REVISION],
+        [sys.executable, "-m", "flask", "--app", "app", "db", "upgrade", "-d", "migrations", TARGET_REVISION],
         capture_output=True,
         check=False,
     )
