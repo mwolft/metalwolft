@@ -144,6 +144,11 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.assertNotIn('({{ color.code }})', template)
         self.assertIn('<div class="admin-paint__color">', template)
         self.assertNotIn('<details class="admin-paint__color">', template)
+        self.assertIn('<details class="admin-paint__inventory">', template)
+        self.assertIn('paint_production.inventory %}', template)
+        self.assertIn('paint_production.stock_alert_count', template)
+        self.assertIn('Bajo mínimo', template)
+        self.assertNotIn('<details class="admin-paint__inventory" open', template)
         self.assertIn('grid-template-columns: repeat(2, minmax(0, 1fr))', template)
 
     def test_dashboard_liters_hide_only_trailing_zeroes(self):

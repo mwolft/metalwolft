@@ -1019,6 +1019,9 @@ class WorkOrderBuilderTest(unittest.TestCase):
             self.assertEqual(forecast["colors"][0]["references"][0]["stock"], Decimal("1.000"))
             self.assertEqual(forecast["unlinked"], 2)
             self.assertEqual(len(forecast["alerts"]), 2)
+            self.assertEqual(len(forecast["inventory"]), 3)
+            self.assertEqual([item["status"] for item in forecast["inventory"]], ["Stock bajo", "Agotado", "Disponible"])
+            self.assertEqual(forecast["stock_alert_count"], 2)
             self.assertEqual(forecast["alert_count"], 4)
             self.assertLessEqual(len(forecast_queries), 8)
             self.assertNotIn(excluded.locator, [detail["locator"] for color in forecast["colors"] for detail in color["details"]])
@@ -1035,6 +1038,11 @@ class WorkOrderBuilderTest(unittest.TestCase):
                     paint_type="Powder", category="esmalte", purchase_format_liters=Decimal("2.500"),
                     minimum_stock_liters=Decimal("1.000"), is_active=True,
                 ))
+            db.session.add(PaintReference(
+                brand_range="Synthetic", color_name="Inactive", finish="Satin", texture="Smooth",
+                paint_type="Powder", category="esmalte", purchase_format_liters=Decimal("2.500"),
+                minimum_stock_liters=Decimal("1.000"), is_active=False,
+            ))
             db.session.commit()
             queries = []
             def count_queries(connection, cursor, statement, parameters, context, executemany):
@@ -1047,6 +1055,7 @@ class WorkOrderBuilderTest(unittest.TestCase):
                 event.remove(db.engine, "before_cursor_execute", count_queries)
             self.assertEqual(forecast["units"], 0)
             self.assertEqual(len(forecast["alerts"]), 12)
+            self.assertEqual(len(forecast["inventory"]), 12)
             self.assertLessEqual(len(queries), 5)
 
     def test_production_queue_accepts_confirmed_web_context_without_final_checkout_status(self):
