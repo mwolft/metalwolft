@@ -95,6 +95,21 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.assertLess(template.index('Pinturas y aprovisionamiento'), template.index('Actividad comercial'))
         self.assertIn("'línea' if color['details']|length == 1 else 'líneas'", template)
         self.assertNotIn('({{ color.code }})', template)
+        self.assertIn('<div class="admin-paint__color">', template)
+        self.assertNotIn('<details class="admin-paint__color">', template)
+        self.assertIn('grid-template-columns: repeat(2, minmax(0, 1fr))', template)
+
+    def test_dashboard_liters_hide_only_trailing_zeroes(self):
+        from jinja2 import Environment
+
+        template = (Path(__file__).resolve().parents[1] / 'src/templates/admin/dashboard.html').read_text(encoding='utf-8')
+        start = template.index('{% macro liters(value)')
+        end = template.index('{%- endmacro %}', start) + len('{%- endmacro %}')
+        macro = template[start:end]
+        render = Environment().from_string(macro + '{{ liters(value) }}')
+        for value, expected in [('0.000', '0'), ('2.000', '2'), ('2.500', '2.5'), ('0.125', '0.125')]:
+            with self.subTest(value=value):
+                self.assertEqual(render.render(value=Decimal(value)), expected)
 
     def test_auth_csrf_operations_and_history(self):
         self.assertEqual(self.client.get("/admin/paintinventory/").status_code, 401)
