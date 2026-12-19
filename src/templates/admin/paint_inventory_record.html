@@ -1,0 +1,26 @@
+{% extends 'admin/master.html' %}
+{% block body %}
+<section class="container-fluid" style="max-width:720px;" id="paint-inventory-form" data-kind="{{ kind }}" data-stock="{{ '%.3f'|format(current_stock) }}">
+  <p><a href="{{ get_url('.index') }}">← Stock de pinturas</a></p>
+  <h1>{{ action_label }}</h1>
+  <p><strong>{{ reference.brand_range }} · {{ reference.color_name }}</strong>{% if reference.ral_code %} · {{ reference.ral_code }}{% endif %}</p>
+  <div class="well well-sm"><strong>Saldo anterior: {{ '%.3f'|format(current_stock) }} L</strong><br><span id="paint-projected-balance" aria-live="polite">Saldo previsto: introduce los datos de la operación.</span></div>
+  <form method="post" action="{{ get_url('.record', reference_id=reference.id, kind=kind) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="request_key" value="{{ request_key }}">
+    {% if kind == 'purchase' %}
+      <div class="form-group"><label for="bottle-count">Número de botes</label><input id="bottle-count" name="bottle_count" class="form-control" type="number" min="1" step="1" required value="{{ request.form.get('bottle_count', '') }}"></div>
+      <div class="form-group"><label for="capacity-liters">Capacidad por bote · L</label><input id="capacity-liters" name="capacity_liters" class="form-control" type="number" min="0.001" step="0.001" required value="{{ request.form.get('capacity_liters', reference.purchase_format_liters) }}"></div>
+      <div class="form-group"><label for="acquisition-cost">Importe total sin IVA · € (opcional)</label><input id="acquisition-cost" name="acquisition_cost" class="form-control" type="number" min="0" step="0.01" value="{{ request.form.get('acquisition_cost', '') }}"></div>
+    {% elif kind == 'count' %}
+      <div class="form-group"><label for="observed-liters">Stock real observado · L</label><input id="observed-liters" name="observed_liters" class="form-control" type="number" min="0" step="0.001" required value="{{ request.form.get('observed_liters', '') }}"></div>
+    {% else %}
+      <div class="form-group"><label for="quantity-liters">Cantidad · L</label><input id="quantity-liters" name="quantity_liters" class="form-control" type="number" min="0.001" step="0.001" required value="{{ request.form.get('quantity_liters', '') }}"></div>
+    {% endif %}
+    <div class="form-group"><label for="paint-reason">Motivo (opcional)</label><input id="paint-reason" name="reason" class="form-control" maxlength="255" value="{{ request.form.get('reason', '') }}" placeholder="{{ action_label }}"></div>
+    <button class="btn btn-primary" type="submit" id="paint-submit">Registrar movimiento</button>
+    <a class="btn btn-default" href="{{ get_url('.index') }}">Cancelar</a>
+  </form>
+</section>
+<script src="{{ url_for('static', filename='admin/paint_inventory.js') }}" defer></script>
+{% endblock %}

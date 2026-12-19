@@ -1379,6 +1379,76 @@ class OrderDetails(db.Model):
         }
 
 
+class PaintReference(db.Model):
+    __tablename__ = "paint_references"
+    __table_args__ = (
+        db.CheckConstraint("purchase_format_liters > 0", name="ck_paint_reference_format_positive"),
+        db.CheckConstraint("minimum_stock_liters >= 0", name="ck_paint_reference_minimum_nonnegative"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    brand_range = db.Column(db.String(120), nullable=False)
+    color_name = db.Column(db.String(120), nullable=False)
+    ral_code = db.Column(db.String(30), nullable=True)
+    finish = db.Column(db.String(80), nullable=False)
+    texture = db.Column(db.String(80), nullable=False)
+    paint_type = db.Column(db.String(80), nullable=False)
+    category = db.Column(db.String(80), nullable=False)
+    purchase_format_liters = db.Column(db.Numeric(12, 3), nullable=False)
+    minimum_stock_liters = db.Column(db.Numeric(12, 3), nullable=False, default=0)
+    supplier = db.Column(db.String(160), nullable=True)
+    notes = db.Column(db.Text, nullable=True)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    color_links = db.relationship("PaintColorLink", back_populates="reference")
+    movements = db.relationship("PaintMovement", back_populates="reference")
+
+    def __str__(self):
+        return f"{self.brand_range} · {self.color_name} · {self.finish}"
+
+
+class PaintColorLink(db.Model):
+    __tablename__ = "paint_color_links"
+    __table_args__ = (
+        db.UniqueConstraint("reference_id", "commercial_color_code", name="uq_paint_color_link_reference_code"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    reference_id = db.Column(db.Integer, db.ForeignKey("paint_references.id", ondelete="RESTRICT"), nullable=False)
+    commercial_color_code = db.Column(db.String(50), nullable=False)
+    reference = db.relationship("PaintReference", back_populates="color_links")
+
+
+class PaintMovement(db.Model):
+    __tablename__ = "paint_movements"
+    __table_args__ = (
+        db.Index("uq_paint_movements_request_key", "request_key", unique=True),
+        db.CheckConstraint("quantity_liters <> 0", name="ck_paint_movement_nonzero"),
+        db.CheckConstraint(
+            "(movement_type IN ('initial', 'purchase') AND quantity_liters > 0) OR "
+            "(movement_type IN ('consumption', 'loss') AND quantity_liters < 0) OR "
+            "(movement_type = 'adjustment' AND quantity_liters <> 0)",
+            name="ck_paint_movement_direction",
+        ),
+        db.CheckConstraint("acquisition_cost IS NULL OR acquisition_cost >= 0", name="ck_paint_movement_cost_nonnegative"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    reference_id = db.Column(db.Integer, db.ForeignKey("paint_references.id", ondelete="RESTRICT"), nullable=False)
+    movement_type = db.Column(db.String(24), nullable=False)
+    quantity_liters = db.Column(db.Numeric(12, 3), nullable=False)
+    occurred_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
+    reason = db.Column(db.String(255), nullable=False)
+    acquisition_cost = db.Column(db.Numeric(12, 2), nullable=True)
+    request_key = db.Column(db.String(64), nullable=True)
+    reference = db.relationship("PaintReference", back_populates="movements")
+
+
+@event.listens_for(PaintMovement, "before_update")
+@event.listens_for(PaintMovement, "before_delete")
+def prevent_paint_movement_mutation(mapper, connection, target):
+    raise ValueError("Paint movements are immutable; record a correcting movement instead.")
+
+
 class WorkOrder(db.Model):
     """Immutable manufacturing snapshot plus mutable internal workshop observations."""
 
