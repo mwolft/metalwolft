@@ -2145,6 +2145,7 @@ def _paint_production_dashboard(db_session):
     ).scalars().all()
     balances = paint_stocks_liters(db_session, (reference.id for reference in references))
     alerts = []
+    inventory = []
     for reference in references:
         stock = balances.get(reference.id, Decimal("0.000"))
         minimum = reference.minimum_stock_liters
@@ -2155,6 +2156,7 @@ def _paint_production_dashboard(db_session):
             "history_url": url_for("paintinventory.history", reference_id=reference.id),
             "purchase_url": url_for("paintinventory.record", reference_id=reference.id, kind="purchase"),
         }
+        inventory.append(item)
         if status != "Disponible":
             alerts.append(item)
         for link in reference.color_links:
@@ -2165,7 +2167,8 @@ def _paint_production_dashboard(db_session):
     unlinked = sum(not group["references"] for group in colors)
     return {
         "colors": colors, "units": sum(group["units"] for group in colors),
-        "alerts": alerts, "unlinked": unlinked,
+        "alerts": alerts, "inventory": inventory, "unlinked": unlinked,
+        "stock_alert_count": len(alerts),
         "alert_count": len(alerts) + unlinked,
         "inventory_url": url_for("paintinventory.index"),
     }
