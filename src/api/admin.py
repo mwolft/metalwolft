@@ -12,7 +12,7 @@ from io import BytesIO
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-from flask import request, Response, current_app, send_file, flash, redirect, session, url_for, render_template, jsonify, has_request_context
+from flask import abort, request, Response, current_app, send_file, flash, redirect, session, url_for, render_template, jsonify, has_request_context
 from flask_admin import Admin, AdminIndexView, BaseView, expose
 from flask_admin import translations as admin_translations
 from flask_admin.actions import action
@@ -983,10 +983,22 @@ class PaintSpanishViewMixin:
         return super().render(template, **kwargs)
 
 
+def _format_paint_liters(value):
+    return f'{value:.3f}'.rstrip('0').rstrip('.') or '0'
+
+
 class PaintReferenceAdminView(PaintSpanishViewMixin, SafeModelView):
     can_delete = False
     form_base_class = PaintSpanishForm
+    column_extra_row_actions = [
+        EndpointLinkRowAction('glyphicon glyphicon-duplicate', '.create_view',
+                              title='Duplicar pintura', id_arg='duplicate_id'),
+    ]
     column_list = ("id", "brand_range", "color_name", "ral_code", "finish", "texture", "paint_type", "category", "purchase_format_liters", "minimum_stock_liters", "supplier", "is_active")
+    column_formatters = {
+        'purchase_format_liters': lambda view, context, model, name: _format_paint_liters(getattr(model, name)),
+        'minimum_stock_liters': lambda view, context, model, name: _format_paint_liters(getattr(model, name)),
+    }
     column_labels = {
         'id': 'Identificador', 'brand_range': 'Marca y gama', 'color_name': 'Nombre del color',
         'ral_code': 'Código RAL', 'finish': 'Acabado', 'texture': 'Textura',
@@ -1000,6 +1012,18 @@ class PaintReferenceAdminView(PaintSpanishViewMixin, SafeModelView):
         "purchase_format_liters": {"validators": [validators.NumberRange(min=Decimal("0.001"), message='Introduce un formato de compra mayor que cero.')]},
         "minimum_stock_liters": {"validators": [validators.NumberRange(min=Decimal("0"), message='El stock mínimo no puede ser negativo.')]},
     }
+
+    def create_form(self, obj=None):
+        form = super().create_form(obj)
+        if request.method == 'GET' and 'duplicate_id' in request.args:
+            reference = db.session.get(PaintReference, request.args.get('duplicate_id', type=int))
+            if reference is None:
+                abort(404)
+            for name in ('brand_range', 'color_name', 'ral_code', 'finish', 'texture',
+                         'paint_type', 'category', 'purchase_format_liters',
+                         'minimum_stock_liters', 'supplier', 'notes', 'is_active'):
+                getattr(form, name).data = getattr(reference, name)
+        return form
 
     def delete_model(self, model):
         return False
@@ -1047,7 +1071,7 @@ class PaintInventoryAdminView(PaintSpanishViewMixin, BaseView):
             .group_by(PaintReference.id)
             .order_by(PaintReference.brand_range, PaintReference.color_name, PaintReference.id)
         ).all()
-        return self.render('admin/paint_inventory.html', rows=[
+        return self.render('admin/paint_inventory.html', format_liters=_format_paint_liters, rows=[
             {
                 'reference': reference,
                 'stock': Decimal(stock).quantize(Decimal('0.001')),

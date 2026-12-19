@@ -12,8 +12,8 @@
         <tr>
           <td data-label="Referencia"><strong>{{ row.reference.brand_range }}</strong><br><span class="text-muted">{{ row.reference.paint_type }} · {{ row.reference.category }}</span></td>
           <td data-label="Color / acabado">{{ row.reference.color_name }}{% if row.reference.ral_code %} · {{ row.reference.ral_code }}{% endif %}<br><span class="text-muted">{{ row.reference.finish }} · {{ row.reference.texture }}</span></td>
-          <td data-label="Stock actual"><strong>{{ '%.3f'|format(row.stock) }} L</strong></td>
-          <td data-label="Mínimo">{{ '%.3f'|format(row.reference.minimum_stock_liters) }} L</td>
+          <td data-label="Stock actual"><strong>{{ format_liters(row.stock) }} L</strong></td>
+          <td data-label="Mínimo">{{ format_liters(row.reference.minimum_stock_liters) }} L</td>
           <td data-label="Estado"><span class="label {% if row.status == 'Agotado' %}label-danger{% elif row.status == 'Stock bajo' %}label-warning{% else %}label-success{% endif %}">{{ row.status }}</span></td>
           <td data-label="Acciones">
             <div class="mw-paint-inventory__actions" role="group" aria-label="Acciones para {{ row.reference.color_name }}">
