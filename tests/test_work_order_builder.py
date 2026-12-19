@@ -51,6 +51,9 @@ if HAS_DEPS:
         OrderDetails,
         Orders,
         Products,
+        PaintReference,
+        PaintColorLink,
+        PaintMovement,
         Users,
         WorkOrder,
         db,
@@ -965,6 +968,86 @@ class WorkOrderBuilderTest(unittest.TestCase):
             work_order = db.session.query(WorkOrder).filter_by(order_id=self.order_id).one()
             self.assertIsNone(work_order.manufactured_at)
             self.assertIsNone(work_order.manufactured_by)
+
+    def test_paint_dashboard_forecast_filters_and_reference_alerts(self):
+        self.admin.add_view(admin_module.PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory"))
+        with self.app.app_context():
+            paid = db.session.get(Orders, self.order_id)
+            paid.checkout_session.status = "paid"
+            paid.order_details[0].quantity = 4
+            work_order, _ = get_or_create_work_order(db_session=db.session, order=paid, created_by="admin")
+            work_order.manufactured_at = datetime.now()
+            work_order.manufactured_by = "admin"
+            extra = self._create_physical_order(include_second_line=True)
+            extra.checkout_session.status = "paid"
+            extra.order_status = "pintura"
+            extra.order_details[0].color = "historico_desconocido"
+            extra.order_details[1].color = None
+            excluded = self._create_physical_order()
+            excluded.checkout_session.status = "paid"
+            excluded.order_status = "embalaje"
+            unpaid = self._create_physical_order()
+            unpaid.checkout_session.status = "pending_payment"
+            design = self._create_physical_order()
+            design.checkout_session.status = "paid"
+            design.order_details[0].line_type = "design_service"
+            for name, minimum, initial in (("A", "2.000", "1.000"), ("B", "1.000", None), ("C", "3.000", "4.000")):
+                reference = PaintReference(
+                    brand_range="Synthetic", color_name=name, finish="Satin", texture="Smooth",
+                    paint_type="Powder", category="esmalte", purchase_format_liters=Decimal("2.500"),
+                    minimum_stock_liters=Decimal(minimum), is_active=True,
+                )
+                db.session.add(reference)
+                db.session.flush()
+                if name in {"A", "B"}:
+                    db.session.add(PaintColorLink(reference_id=reference.id, commercial_color_code="satinado_blanco"))
+                if initial:
+                    db.session.add(PaintMovement(reference_id=reference.id, movement_type="initial", quantity_liters=Decimal(initial), reason="Synthetic stock"))
+            db.session.commit()
+            forecast_queries = []
+            def count_forecast_queries(connection, cursor, statement, parameters, context, executemany):
+                forecast_queries.append(statement)
+            event.listen(db.engine, "before_cursor_execute", count_forecast_queries)
+            with self.app.test_request_context("/admin/"):
+                forecast = admin_module._paint_production_dashboard(db.session)
+            event.remove(db.engine, "before_cursor_execute", count_forecast_queries)
+            with self.app.test_request_context("/admin/"):
+                queue = admin_module._pending_manufacturing_queue(db.session)
+            self.assertEqual(forecast["units"], 7)
+            self.assertEqual([color["units"] for color in forecast["colors"]], [4, 2, 1])
+            self.assertEqual(len(forecast["colors"][0]["references"]), 2)
+            self.assertEqual(forecast["colors"][0]["references"][0]["stock"], Decimal("1.000"))
+            self.assertEqual(forecast["unlinked"], 2)
+            self.assertEqual(len(forecast["alerts"]), 2)
+            self.assertEqual(forecast["alert_count"], 4)
+            self.assertLessEqual(len(forecast_queries), 8)
+            self.assertNotIn(excluded.locator, [detail["locator"] for color in forecast["colors"] for detail in color["details"]])
+            self.assertNotIn(unpaid.locator, [detail["locator"] for color in forecast["colors"] for detail in color["details"]])
+            self.assertNotIn(design.locator, [detail["locator"] for color in forecast["colors"] for detail in color["details"]])
+            self.assertNotIn(paid.locator, [item["locator"] for item in queue])
+
+    def test_paint_dashboard_empty_orders_still_reports_low_stock_without_n_plus_one(self):
+        self.admin.add_view(admin_module.PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory"))
+        with self.app.app_context():
+            for index in range(12):
+                db.session.add(PaintReference(
+                    brand_range="Synthetic", color_name=f"Color {index}", finish="Satin", texture="Smooth",
+                    paint_type="Powder", category="esmalte", purchase_format_liters=Decimal("2.500"),
+                    minimum_stock_liters=Decimal("1.000"), is_active=True,
+                ))
+            db.session.commit()
+            queries = []
+            def count_queries(connection, cursor, statement, parameters, context, executemany):
+                queries.append(statement)
+            event.listen(db.engine, "before_cursor_execute", count_queries)
+            try:
+                with self.app.test_request_context("/admin/"):
+                    forecast = admin_module._paint_production_dashboard(db.session)
+            finally:
+                event.remove(db.engine, "before_cursor_execute", count_queries)
+            self.assertEqual(forecast["units"], 0)
+            self.assertEqual(len(forecast["alerts"]), 12)
+            self.assertLessEqual(len(queries), 5)
 
     def test_production_queue_accepts_confirmed_web_context_without_final_checkout_status(self):
         with self.app.app_context():

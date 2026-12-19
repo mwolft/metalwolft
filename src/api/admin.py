@@ -44,7 +44,7 @@ from .models import (
     WorkOrder, CheckoutSessions, PaintReference, PaintColorLink, PaintMovement,
     ConfirmedOrderContext, CustomerPhotoRequest, CustomerPhotoFollowupNote,
 )
-from api.paint_inventory import paint_stock_liters, record_paint_movement, record_paint_purchase, record_paint_count
+from api.paint_inventory import paint_stock_liters, paint_stocks_liters, record_paint_movement, record_paint_purchase, record_paint_count
 from api.accounting_excel_service import (
     AccountingExcelExportError,
     export_sales_accounting_entries,
@@ -552,6 +552,7 @@ class SecureAdminIndexView(AdminIndexView):
         ]
 
         pending_manufacturing = _pending_manufacturing_queue(db.session)
+        paint_production = _paint_production_dashboard(db.session)
 
         recent_orders = db.session.execute(
             db.select(Orders).order_by(Orders.id.desc()).limit(10)
@@ -608,6 +609,7 @@ class SecureAdminIndexView(AdminIndexView):
             aeat_unified_url=self.get_url('.unified_aeat_ledger'),
             manual_orders_url=url_for('manualorderdraft.index_view'),
             pending_manufacturing=pending_manufacturing,
+            paint_production=paint_production,
             delivery_config=delivery_config,
             delivery_preview=delivery_preview,
             delivery_error=delivery_error,
@@ -1993,6 +1995,7 @@ def _valid_work_order_csrf_token(token):
 
 
 _PRODUCTION_QUEUE_STATUSES = frozenset({"pendiente", "fabricacion", "pintura", "embalaje"})
+_PAINT_FORECAST_STATUSES = frozenset({"pendiente", "fabricacion", "pintura"})
 _PRODUCTION_QUEUE_STATUS_LABELS = {
     "pendiente": "Recibido",
     "fabricacion": "En fabricación",
@@ -2013,6 +2016,91 @@ _PRODUCTION_QUEUE_COLOR_SWATCHES = {
     "forja_verde": "#506c39",
     "forja_dorado": "#947d30",
 }
+
+
+def _paint_production_dashboard(db_session):
+    """Forecast physical units by commercial color, independently of work-order progress."""
+    orders = db_session.execute(
+        db.select(Orders)
+        .where(
+            Orders.order_status.in_(_PAINT_FORECAST_STATUSES),
+            or_(
+                Orders.confirmed_order_context.has(
+                    ConfirmedOrderContext.payment_status == "confirmed"
+                ),
+                and_(
+                    ~Orders.confirmed_order_context.has(),
+                    Orders.checkout_session.has(
+                        CheckoutSessions.status.in_(FINAL_CHECKOUT_STATUSES)
+                    ),
+                ),
+            ),
+            Orders.order_details.any(OrderDetails.line_type == "physical"),
+        )
+        .options(
+            selectinload(Orders.order_details).selectinload(OrderDetails.product),
+            selectinload(Orders.confirmed_order_context),
+            selectinload(Orders.checkout_session),
+        )
+        .order_by(Orders.order_date.asc(), Orders.id.asc())
+    ).scalars().all()
+
+    groups = {}
+    for order in orders:
+        quote_snapshot = get_order_quote_snapshot(order)
+        for detail in order.order_details:
+            if detail.line_type != "physical":
+                continue
+            configuration = _pending_manufacturing_configuration(quote_snapshot, detail)
+            if not configuration["quantity"]:
+                continue
+            code = str(detail.color or "").strip()
+            group = groups.setdefault(code, {
+                "code": code, "label": configuration["color_label"],
+                "units": 0, "details": [], "references": [],
+            })
+            group["units"] += configuration["quantity"]
+            group["details"].append({
+                "locator": order.locator or f"Pedido {order.id}",
+                "model": configuration["model_name"],
+                "height": configuration["height"],
+                "width": configuration["width"],
+                "quantity": configuration["quantity"],
+                "order_url": url_for("orders.work_order_view", order_id=order.id),
+            })
+
+    references = db_session.execute(
+        db.select(PaintReference)
+        .where(PaintReference.is_active.is_(True))
+        .options(selectinload(PaintReference.color_links))
+        .order_by(PaintReference.brand_range, PaintReference.color_name, PaintReference.id)
+    ).scalars().all()
+    balances = paint_stocks_liters(db_session, (reference.id for reference in references))
+    alerts = []
+    for reference in references:
+        stock = balances.get(reference.id, Decimal("0.000"))
+        minimum = reference.minimum_stock_liters
+        status = "Agotado" if stock <= 0 else "Stock bajo" if stock <= minimum else "Disponible"
+        item = {
+            "id": reference.id, "name": str(reference), "stock": stock,
+            "minimum": minimum, "status": status,
+            "history_url": url_for("paintinventory.history", reference_id=reference.id),
+            "purchase_url": url_for("paintinventory.record", reference_id=reference.id, kind="purchase"),
+        }
+        if status != "Disponible":
+            alerts.append(item)
+        for link in reference.color_links:
+            if link.commercial_color_code in groups:
+                groups[link.commercial_color_code]["references"].append(item)
+
+    colors = sorted(groups.values(), key=lambda group: (-group["units"], group["label"]))
+    unlinked = sum(not group["references"] for group in colors)
+    return {
+        "colors": colors, "units": sum(group["units"] for group in colors),
+        "alerts": alerts, "unlinked": unlinked,
+        "alert_count": len(alerts) + unlinked,
+        "inventory_url": url_for("paintinventory.index"),
+    }
 
 
 def _pending_manufacturing_queue(db_session):

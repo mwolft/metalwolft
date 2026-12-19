@@ -13,7 +13,7 @@ from uuid import uuid4
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import create_engine, inspect, select, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from api.models import PaintColorLink, PaintMovement, PaintReference  # noqa: E402
-from api.paint_inventory import paint_stock_liters, record_paint_movement, record_paint_purchase  # noqa: E402
+from api.paint_inventory import paint_stock_liters, record_paint_movement, record_paint_purchase, record_paint_count  # noqa: E402
 
 
 def migration(name):
@@ -154,6 +154,65 @@ class PaintInventoryPostgresTest(unittest.TestCase):
             list(pool.map(change, ("purchase", "consumption")))
         with Session(self.engine) as session:
             self.assertEqual(paint_stock_liters(session, reference_id), Decimal("12.000"))
+            self.assertEqual(len(session.scalars(select(PaintMovement).where(PaintMovement.reference_id == reference_id)).all()), 3)
+
+    def test_duplicate_purchase_key_concurrently_creates_one_movement(self):
+        reference_id = self.new_reference()
+        barrier = threading.Barrier(2)
+
+        def purchase():
+            with Session(self.engine) as session:
+                barrier.wait(timeout=10)
+                try:
+                    record_paint_purchase(
+                        session, reference_id=reference_id, bottle_count="2", capacity_liters="2.500",
+                        reason="Synthetic purchase", request_key="synthetic-duplicate-purchase",
+                    )
+                    session.commit()
+                    return True
+                except IntegrityError:
+                    session.rollback()
+                    return False
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: purchase(), range(2)))
+        self.assertEqual(sorted(results), [False, True])
+        with Session(self.engine) as session:
+            self.assertEqual(paint_stock_liters(session, reference_id), Decimal("15.000"))
+            self.assertEqual(len(session.scalars(select(PaintMovement).where(PaintMovement.reference_id == reference_id)).all()), 2)
+
+    def test_concurrent_count_observes_committed_purchase(self):
+        reference_id = self.new_reference()
+        purchase_recorded = threading.Event()
+        release_purchase = threading.Event()
+        count_started = threading.Event()
+
+        def purchase():
+            with Session(self.engine) as session:
+                record_paint_purchase(session, reference_id=reference_id, bottle_count="2", capacity_liters="2.500", reason="Synthetic purchase")
+                purchase_recorded.set()
+                if not release_purchase.wait(timeout=10):
+                    raise TimeoutError("Purchase release timed out")
+                session.commit()
+
+        def count():
+            if not purchase_recorded.wait(timeout=10):
+                raise TimeoutError("Purchase did not acquire the reference lock")
+            with Session(self.engine) as session:
+                count_started.set()
+                movement = record_paint_count(session, reference_id=reference_id, observed_liters="8.000", reason="Synthetic count")
+                session.commit()
+                return movement.quantity_liters
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            purchase_future = pool.submit(purchase)
+            count_future = pool.submit(count)
+            self.assertTrue(count_started.wait(timeout=10))
+            release_purchase.set()
+            purchase_future.result(timeout=10)
+            self.assertEqual(count_future.result(timeout=10), Decimal("-7.000"))
+        with Session(self.engine) as session:
+            self.assertEqual(paint_stock_liters(session, reference_id), Decimal("8.000"))
             self.assertEqual(len(session.scalars(select(PaintMovement).where(PaintMovement.reference_id == reference_id)).all()), 3)
 
 

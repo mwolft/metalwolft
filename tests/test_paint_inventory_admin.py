@@ -7,6 +7,7 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
+from sqlalchemy.exc import IntegrityError
 
 from flask import Flask, request
 from flask_admin import Admin
@@ -105,6 +106,24 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.assertEqual(history.status_code, 200)
         self.assertIn(b"12.30", history.data)
         self.assertIn(b"-0.350", history.data)
+
+    def test_concurrent_duplicate_key_integrity_error_is_not_a_500(self):
+        path, hidden = self.form("purchase")
+        first = self.client.post(path, headers=self.headers, data={
+            **hidden, "bottle_count": "1", "capacity_liters": "2.500",
+        })
+        self.assertEqual(first.status_code, 302)
+        existing = db.session.query(PaintMovement).one()
+        with patch.object(db.session, "scalar", side_effect=[None, existing]), patch(
+            "api.admin.record_paint_purchase",
+            side_effect=IntegrityError("INSERT", {}, Exception("duplicate request_key")),
+        ):
+            retry = self.client.post(path, headers=self.headers, data={
+                **hidden, "bottle_count": "1", "capacity_liters": "2.500",
+            })
+        self.assertEqual(retry.status_code, 302)
+        self.assertEqual(db.session.query(PaintMovement).count(), 1)
+        self.assertEqual(paint_stock_liters(db.session, self.reference_id), Decimal("2.500"))
 
 
 if __name__ == "__main__":

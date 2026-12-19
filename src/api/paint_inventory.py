@@ -34,6 +34,19 @@ def paint_stock_liters(session, reference_id):
     return Decimal(total).quantize(LITER)
 
 
+def paint_stocks_liters(session, reference_ids):
+    """Read balances for a dashboard in one grouped query."""
+    ids = tuple(reference_ids)
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(PaintMovement.reference_id, func.sum(PaintMovement.quantity_liters))
+        .where(PaintMovement.reference_id.in_(ids))
+        .group_by(PaintMovement.reference_id)
+    )
+    return {reference_id: Decimal(total).quantize(LITER) for reference_id, total in rows}
+
+
 def record_paint_movement(session, *, reference_id, movement_type, quantity_liters, reason, acquisition_cost=None, request_key=None):
     """Lock the reference row before reading the balance; caller commits the transaction."""
     quantity = _decimal(quantity_liters)
