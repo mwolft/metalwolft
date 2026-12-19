@@ -41,7 +41,7 @@ from .models import (
     AccountingEntry, SupplierInvoice, SupplierInvoiceDocument, SupplierInvoiceExtraction,
     SupplierInvoiceTaxBreakdown,
     ManualInvoiceDraft, ManualInvoiceDraftLine, ManualOrderDraft, ManualOrderDraftLine,
-    WorkOrder, CheckoutSessions,
+    WorkOrder, CheckoutSessions, PaintReference, PaintColorLink,
     ConfirmedOrderContext, CustomerPhotoRequest, CustomerPhotoFollowupNote,
 )
 from api.accounting_excel_service import (
@@ -948,6 +948,31 @@ class SafeModelView(SecureModelView):
     can_delete = True
     form_base_class = SecureForm
     action_disallowed_list = []   # asegura que 'delete' esté permitido
+
+
+class PaintReferenceAdminView(SafeModelView):
+    can_delete = False
+    column_list = ("id", "brand_range", "color_name", "ral_code", "finish", "texture", "paint_type", "category", "purchase_format_liters", "minimum_stock_liters", "supplier", "is_active")
+    form_excluded_columns = ("color_links", "movements")
+    form_args = {
+        "purchase_format_liters": {"validators": [validators.NumberRange(min=Decimal("0.001"))]},
+        "minimum_stock_liters": {"validators": [validators.NumberRange(min=Decimal("0"))]},
+    }
+
+    def delete_model(self, model):
+        return False
+
+
+class PaintColorLinkAdminView(SafeModelView):
+    column_list = ("reference", "commercial_color_code")
+    form_choices = {
+        "commercial_color_code": [(code, rule["label"]) for code, rule in CONFIGURATOR_COLORS.items()]
+    }
+
+    def on_model_change(self, form, model, is_created):
+        if model.commercial_color_code not in CONFIGURATOR_COLORS:
+            raise ValueError("El color comercial no existe.")
+        return super().on_model_change(form, model, is_created)
 
 
 class DeliveryEstimateCacheInvalidationMixin:
@@ -6385,6 +6410,8 @@ def setup_admin(app):
     admin.add_view(ProductAdminView(Products, db.session, name="Productos", category="Catálogo"))
     admin.add_view(ProductPriceAdminView(name="Gestión de precios", endpoint="productprices", category="Catálogo"))
     admin.add_view(SafeModelView(ProductImages, db.session, name="Imágenes de producto", category="Catálogo"))
+    admin.add_view(PaintReferenceAdminView(PaintReference, db.session, name="Pinturas", category="Inventario"))
+    admin.add_view(PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales", category="Inventario"))
 
     admin.add_view(OrderAdminView(Orders, db.session, name="Pedidos", category="Ventas"))
     admin.add_view(CommercialAnalyticsView(name="Analítica comercial", endpoint="commercialanalytics"))
