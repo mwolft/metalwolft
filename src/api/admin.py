@@ -44,10 +44,11 @@ from .models import (
     AccountingEntry, SupplierInvoice, SupplierInvoiceDocument, SupplierInvoiceExtraction,
     SupplierInvoiceTaxBreakdown,
     ManualInvoiceDraft, ManualInvoiceDraftLine, ManualOrderDraft, ManualOrderDraftLine,
-    WorkOrder, CheckoutSessions, PaintReference, PaintColorLink, PaintMovement,
+    WorkOrder, CheckoutSessions, PaintConsumptionConfig, PaintReference, PaintColorLink, PaintMovement,
     ConfirmedOrderContext, CustomerPhotoRequest, CustomerPhotoFollowupNote,
 )
 from api.paint_inventory import paint_stock_liters, paint_stocks_liters, record_paint_movement, record_paint_purchase, record_paint_count
+from api.paint_forecast import DEFAULT_LITERS_PER_UNIT, forecast_paint, paint_category
 from api.accounting_excel_service import (
     AccountingExcelExportError,
     export_sales_accounting_entries,
@@ -985,6 +986,25 @@ class PaintSpanishViewMixin:
 
 def _format_paint_liters(value):
     return f'{value:.3f}'.rstrip('0').rstrip('.') or '0'
+
+
+_PAINT_CONSUMPTION_FIELDS = ('enamel_liters_per_unit', 'primer_liters_per_unit')
+
+
+class PaintConsumptionConfigAdminView(PaintSpanishViewMixin, SafeModelView):
+    can_create = False
+    can_delete = False
+    form_base_class = PaintSpanishForm
+    column_list = _PAINT_CONSUMPTION_FIELDS
+    form_columns = _PAINT_CONSUMPTION_FIELDS
+    column_labels = {
+        'enamel_liters_per_unit': 'Consumo medio de esmalte (L/reja)',
+        'primer_liters_per_unit': 'Consumo medio de imprimación (L/reja)',
+    }
+    form_args = {
+        field: {'validators': [validators.InputRequired(), validators.NumberRange(min=Decimal('0.001'))]}
+        for field in _PAINT_CONSUMPTION_FIELDS
+    }
 
 
 class PaintReferenceAdminView(PaintSpanishViewMixin, SafeModelView):
@@ -2088,6 +2108,9 @@ _PRODUCTION_QUEUE_COLOR_SWATCHES = {
 
 def _paint_production_dashboard(db_session):
     """Forecast physical units by commercial color, independently of work-order progress."""
+    consumption = db_session.get(PaintConsumptionConfig, 1)
+    enamel_rate = consumption.enamel_liters_per_unit if consumption else DEFAULT_LITERS_PER_UNIT
+    primer_rate = consumption.primer_liters_per_unit if consumption else DEFAULT_LITERS_PER_UNIT
     orders = db_session.execute(
         db.select(Orders)
         .where(
@@ -2156,6 +2179,7 @@ def _paint_production_dashboard(db_session):
     balances = paint_stocks_liters(db_session, (reference.id for reference in references))
     alerts = []
     inventory = []
+    primer_references = []
     for reference in references:
         stock = balances.get(reference.id, Decimal("0.000"))
         minimum = reference.minimum_stock_liters
@@ -2164,6 +2188,7 @@ def _paint_production_dashboard(db_session):
             "id": reference.id, "name": str(reference),
             "display_name": f"{reference.brand_range} · {reference.color_name}",
             "finish": reference.finish, "stock": stock,
+            "package_liters": reference.purchase_format_liters,
             "minimum": minimum, "status": status,
             "history_url": url_for("paintinventory.history", reference_id=reference.id),
             "purchase_url": url_for("paintinventory.record", reference_id=reference.id, kind="purchase"),
@@ -2172,18 +2197,34 @@ def _paint_production_dashboard(db_session):
         inventory.append(item)
         if status != "Disponible":
             alerts.append(item)
+        category = paint_category(reference.category)
+        if category == "imprimacion":
+            primer_references.append(item)
         for link in reference.color_links:
-            if link.commercial_color_code in groups:
+            if category == "esmalte" and link.commercial_color_code in groups:
                 groups[link.commercial_color_code]["references"].append(item)
 
     colors = sorted(groups.values(), key=lambda group: (-group["units"], group["label"]))
     for group in colors:
+        group["needed"] = (Decimal(group["units"]) * enamel_rate).quantize(Decimal("0.001"))
+        group["references"] = [dict(reference, forecast=forecast_paint(
+            group["units"], enamel_rate, reference["stock"], reference["package_liters"]
+        )) for reference in group["references"]]
         group["orders"] = sorted(group["orders"].values(), key=lambda order: (
             order["delivery_date"] is None, order["delivery_date"] or date.max, order["id"]
         ))
     unlinked = sum(not group["references"] for group in colors)
+    total_units = sum(group["units"] for group in colors)
     return {
-        "colors": colors, "units": sum(group["units"] for group in colors),
+        "colors": colors, "units": total_units,
+        "enamel_rate": enamel_rate, "primer_rate": primer_rate,
+        "primer": {
+            "needed": (Decimal(total_units) * primer_rate).quantize(Decimal("0.001")),
+            "references": [dict(reference, forecast=forecast_paint(
+                total_units, primer_rate, reference["stock"], reference["package_liters"]
+            )) for reference in primer_references],
+        },
+        "consumption_config_url": url_for("paintconsumptionconfig.edit_view", id=1),
         "alerts": alerts, "inventory": inventory, "unlinked": unlinked,
         "stock_alert_count": len(alerts),
         "alert_count": len(alerts) + unlinked,
@@ -6710,6 +6751,7 @@ def setup_admin(app):
     admin.add_view(ProductPriceAdminView(name="Gestión de precios", endpoint="productprices", category="Catálogo"))
     admin.add_view(SafeModelView(ProductImages, db.session, name="Imágenes de producto", category="Catálogo"))
     admin.add_view(PaintReferenceAdminView(PaintReference, db.session, name="Pinturas", category="Inventario"))
+    admin.add_view(PaintConsumptionConfigAdminView(PaintConsumptionConfig, db.session, name="Consumos medios", category="Inventario"))
     admin.add_view(PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales", category="Inventario"))
     admin.add_view(PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory", category="Inventario"))
 

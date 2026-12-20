@@ -119,6 +119,17 @@
     .admin-paint__reference-stock { color: #263746; display: block; font-size: 20px; font-weight: 700; line-height: 1.2; margin-top: 3px; }
     .admin-paint__reference--low .admin-paint__reference-stock { color: #805308; }
     .admin-paint__reference--empty .admin-paint__reference-stock { color: #a12638; }
+    .admin-paint__forecast { color: #526174; font-size: 12px; margin: 5px 0; }
+    .admin-paint__forecast strong { color: #263746; }
+    .admin-paint__coverage { background: #dce3e9; border-radius: 4px; height: 7px; overflow: hidden; }
+    .admin-paint__coverage span { background: #205b36; display: block; height: 100%; }
+    .admin-paint__coverage--deficit span { background: #b47700; }
+    .admin-paint__deficit { color: #a12638; font-weight: 700; }
+    .admin-paint__purchase { color: #263746; font-weight: 700; margin-top: 5px; }
+    .admin-paint__alternatives { color: #526174; font-size: 12px; margin: 3px 0 8px; }
+    .admin-paint__primer { border: 1px solid #dce3e9; border-radius: 4px; margin: 10px 0; overflow: hidden; }
+    .admin-paint__primer-heading { background: #183b60; color: #fff; padding: 9px 12px; }
+    .admin-paint__primer-body { padding: 10px 12px; }
     .admin-paint__missing { background: #fff7e8; color: #735000; margin: 6px 0 12px; padding: 8px 10px; }
     .admin-paint__orders { margin-top: 5px; }
     .admin-paint__order { border-top: 1px solid #dce3e9; padding: 8px 0; }
@@ -336,22 +347,40 @@
     <section class="panel panel-default admin-paint" aria-labelledby="admin-paint-heading" style="margin-bottom:15px;">
         <div class="panel-heading admin-paint__head">
             <strong id="admin-paint-heading">Pinturas y aprovisionamiento</strong>
-            <a class="btn btn-default btn-sm" href="{{ paint_production.inventory_url }}">Abrir inventario</a>
+            <span class="admin-paint__links"><a class="btn btn-default btn-sm" href="{{ paint_production.consumption_config_url }}">Configurar consumos medios</a><a class="btn btn-default btn-sm" href="{{ paint_production.inventory_url }}">Abrir inventario</a></span>
         </div>
         <div class="panel-body">
             <div class="admin-paint__summary"><span><strong>{{ paint_production.units }}</strong>{{ 'unidad prevista' if paint_production.units == 1 else 'unidades previstas' }}</span><span><strong>{{ paint_production.colors|length }}</strong>{{ 'color' if paint_production.colors|length == 1 else 'colores' }}</span><span><strong>{{ paint_production.alert_count }}</strong>{{ 'alerta' if paint_production.alert_count == 1 else 'alertas' }}</span></div>
             <h4 style="margin:0 0 5px;">Previsión de producción</h4>
-            <p class="text-muted small">Pedidos pagados en pendiente, fabricación o pintura; no representa consumo previsto de litros.</p>
+            <p class="text-muted small">Previsión orientativa: puede incluir rejas parcialmente pintadas o imprimadas. No descuenta existencias ni sustituye el registro manual del consumo real.</p>
             {% macro liters(value) -%}{{ ('%.3f'|format(value)).rstrip('0').rstrip('.') or '0' }}{%- endmacro %}
+            {% macro forecast_reference(reference) -%}
+                <div class="admin-paint__reference admin-paint__reference--{{ 'available' if reference.status == 'Disponible' else 'low' if reference.status == 'Stock bajo' else 'empty' }}">
+                    <span class="admin-paint__reference-name">{{ reference.display_name }}</span><small>{{ reference.finish }} · {{ 'Bajo mínimo' if reference.status == 'Stock bajo' else reference.status }} (stock mínimo)</small>
+                    <span class="admin-paint__reference-stock">{{ liters(reference.stock) }} L disponibles</span>
+                    <div class="admin-paint__forecast">Necesarios: <strong>{{ liters(reference.forecast.needed) }} L</strong> · {% if reference.forecast.deficit > 0 %}<span class="admin-paint__deficit">Déficit estimado: {{ liters(reference.forecast.deficit) }} L</span>{% else %}Sin déficit estimado{% endif %}</div>
+                    <div class="admin-paint__coverage{% if reference.forecast.deficit > 0 %} admin-paint__coverage--deficit{% endif %}" role="progressbar" aria-label="Cobertura orientativa de {{ reference.display_name }}" aria-valuenow="{{ reference.forecast.coverage_percent }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ reference.forecast.coverage_percent }}%"></span></div>
+                    <div class="admin-paint__purchase">{% if reference.forecast.bottles %}Compra orientativa: {{ reference.forecast.bottles }} {{ 'envase' if reference.forecast.bottles == 1 else 'envases' }} de {{ liters(reference.forecast.package_liters) }} L{% else %}Sin compra estimada{% endif %}</div>
+                    <span class="admin-paint__links"><a href="{{ reference.history_url }}">Histórico</a><a href="{{ reference.purchase_url }}">Registrar compra</a><a href="{{ reference.consumption_url }}">Registrar consumo</a></span>
+                </div>
+            {%- endmacro %}
+            <div class="admin-paint__primer">
+                <div class="admin-paint__primer-heading"><strong>Imprimación general</strong> · {{ paint_production.units }} {{ 'reja prevista' if paint_production.units == 1 else 'rejas previstas' }} · {{ liters(paint_production.primer.needed) }} L necesarios</div>
+                <div class="admin-paint__primer-body"><small>Consumo medio: {{ liters(paint_production.primer_rate) }} L/reja. Necesidad calculada una sola vez sobre todas las unidades.</small>
+                    {% if paint_production.primer.references|length > 1 %}<p class="admin-paint__alternatives">Referencias alternativas: cada previsión es individual; no sumar sus existencias ni recomendaciones.</p>{% endif %}
+                    <div class="admin-paint__references">{% for reference in paint_production.primer.references %}{{ forecast_reference(reference) }}{% else %}<p class="admin-paint__missing">No hay imprimación activa; no se puede recomendar una compra concreta.</p>{% endfor %}</div>
+                </div>
+            </div>
             {% for color in paint_production.colors %}
             <div class="admin-paint__color">
-                <div class="admin-paint__color-heading"><strong>{% if color.swatch %}<span class="admin-paint__swatch" style="background-color: {{ color.swatch }}" aria-hidden="true"></span>{% endif %}{{ color.label }}</strong><span>{{ color.units }} {{ 'reja prevista' if color.units == 1 else 'rejas previstas' }}</span></div>
+                <div class="admin-paint__color-heading"><strong>{% if color.swatch %}<span class="admin-paint__swatch" style="background-color: {{ color.swatch }}" aria-hidden="true"></span>{% endif %}{{ color.label }}</strong><span>{{ color.units }} {{ 'reja prevista' if color.units == 1 else 'rejas previstas' }} · {{ liters(color.needed) }} L de esmalte necesarios</span></div>
                 <div class="admin-paint__color-body">
-                    <strong>Referencias de pintura</strong>
+                    <strong>Referencias de esmalte</strong> <small>Consumo medio: {{ liters(paint_production.enamel_rate) }} L/reja</small>
+                    {% if color.references|length > 1 %}<p class="admin-paint__alternatives">Referencias alternativas: cada previsión es individual; no sumar sus existencias ni recomendaciones.</p>{% endif %}
                     {% if color.references %}
                     <div class="admin-paint__references">
                         {% for reference in color.references %}
-                        <div class="admin-paint__reference admin-paint__reference--{{ 'available' if reference.status == 'Disponible' else 'low' if reference.status == 'Stock bajo' else 'empty' }}"><span class="admin-paint__reference-name">{{ reference.display_name }}</span><small>{{ reference.finish }} · {{ 'Bajo mínimo' if reference.status == 'Stock bajo' else reference.status }}</small><span class="admin-paint__reference-stock">{{ liters(reference.stock) }} L</span><small>Existencias registradas; no equivale a cobertura de las {{ color.units }} {{ 'reja prevista' if color.units == 1 else 'rejas previstas' }}.</small><span class="admin-paint__links"><a href="{{ reference.history_url }}">Histórico</a><a href="{{ reference.purchase_url }}">Registrar compra</a><a href="{{ reference.consumption_url }}">Registrar consumo</a></span></div>
+                        {{ forecast_reference(reference) }}
                         {% endfor %}
                     </div>
                     {% else %}<p class="admin-paint__missing">Sin referencia vinculada a este color.</p>{% endif %}
