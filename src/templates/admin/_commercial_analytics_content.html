@@ -1,4 +1,4 @@
-<form class="mw-analytics__filters" method="get" action="{{ analytics_action_url }}" data-pjax="false">
+<form class="mw-analytics__filters" method="get" action="{{ analytics_action_url }}{% if analytics_anchor is defined %}#{{ analytics_anchor }}{% endif %}" data-pjax="false">
   {% if selected_year is defined %}<input type="hidden" name="year" value="{{ selected_year }}">{% endif %}
   <div>
     <label for="period">Periodo</label>
