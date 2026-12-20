@@ -159,6 +159,16 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.assertIn('Bajo mínimo', template)
         self.assertIn('grid-template-columns: repeat(2, minmax(0, 1fr))', template)
 
+    def test_inventory_panel_contrast_and_compact_mobile_layout(self):
+        template = (Path(__file__).resolve().parents[1] / 'src/templates/admin/dashboard.html').read_text(encoding='utf-8')
+        self.assertIn('.admin-paint__inventory .panel-heading strong { color: #fff; }', template)
+        self.assertIn('.admin-paint__inventory .panel-heading > span { color: #e2e8f0; }', template)
+        self.assertIn('.admin-paint__inventory-name a, .admin-paint__inventory-name a:visited { color: #263746; }', template)
+        self.assertIn('.admin-paint__inventory-quantity strong { color: #263746;', template)
+        self.assertIn('.admin-paint__inventory-name { min-width: 0; overflow-wrap: anywhere; }', template)
+        self.assertIn('.admin-paint__inventory-quantity { flex: 0 0 auto; text-align: right; }', template)
+        self.assertNotIn('</strong>disponibles</span></li>', template)
+
     def test_dashboard_liters_hide_only_trailing_zeroes(self):
         from jinja2 import Environment
 

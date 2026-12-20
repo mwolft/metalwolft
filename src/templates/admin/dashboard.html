@@ -111,15 +111,18 @@
     .admin-paint__links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 3px; }
     .admin-paint__inventory { margin: 14px 0 0; }
     .admin-paint__inventory .panel-heading { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: space-between; }
+    .admin-paint__inventory .panel-heading strong { color: #fff; }
+    .admin-paint__inventory .panel-heading > span { color: #e2e8f0; }
     .admin-paint__inventory .panel-heading .glyphicon { margin-right: 7px; }
     .admin-paint__inventory .panel-body { background: #f5f7f9; padding: 7px 14px; }
     .admin-paint__inventory ul { list-style: none; margin: 0; padding: 0; }
     .admin-paint__inventory li { align-items: center; border-bottom: 1px solid #dfe5ea; display: flex; gap: 10px; justify-content: space-between; padding: 8px 0; }
     .admin-paint__inventory li:last-child { border-bottom: 0; }
     .admin-paint__inventory-name { min-width: 0; overflow-wrap: anywhere; }
+    .admin-paint__inventory-name a, .admin-paint__inventory-name a:visited { color: #263746; }
     .admin-paint__inventory-name small { color: #526174; display: block; }
     .admin-paint__inventory-quantity { flex: 0 0 auto; text-align: right; }
-    .admin-paint__inventory-quantity strong { color: #183b60; display: block; font-size: 15px; }
+    .admin-paint__inventory-quantity strong { color: #263746; display: block; font-size: 15px; }
     .admin-paint__inventory-status { border-radius: 3px; font-size: 11px; font-weight: 700; padding: 2px 6px; }
     .admin-paint__inventory-status--available { background: #e0f1e5; color: #205b36; }
     .admin-paint__inventory-status--low { background: #fff0cf; color: #735000; }
@@ -345,7 +348,7 @@
                 <div class="panel-heading"><strong id="admin-paint-inventory-heading"><span class="glyphicon glyphicon-tint" aria-hidden="true"></span>EXISTENCIAS DE PINTURAS</strong><span>{{ paint_production.inventory|length }} referencias · {{ paint_production.stock_alert_count }} alertas de existencias</span></div>
                 <div class="panel-body"><ul>
                     {% for reference in paint_production.inventory %}
-                    <li><span class="admin-paint__inventory-name"><a href="{{ reference.history_url }}">{{ reference.display_name }}</a><small>{{ reference.finish }} · <span class="admin-paint__inventory-status admin-paint__inventory-status--{{ 'available' if reference.status == 'Disponible' else 'low' if reference.status == 'Stock bajo' else 'empty' }}">{{ 'Bajo mínimo' if reference.status == 'Stock bajo' else reference.status }}</span></small></span><span class="admin-paint__inventory-quantity"><strong>{{ liters(reference.stock) }} L</strong>disponibles</span></li>
+                    <li><span class="admin-paint__inventory-name"><a href="{{ reference.history_url }}">{{ reference.display_name }}</a><small>{{ reference.finish }} · <span class="admin-paint__inventory-status admin-paint__inventory-status--{{ 'available' if reference.status == 'Disponible' else 'low' if reference.status == 'Stock bajo' else 'empty' }}">{{ 'Bajo mínimo' if reference.status == 'Stock bajo' else reference.status }}</span></small></span><span class="admin-paint__inventory-quantity"><strong>{{ liters(reference.stock) }} L</strong></span></li>
                     {% else %}<li class="text-muted">No hay referencias activas.</li>{% endfor %}
                 </ul></div>
             </section>
