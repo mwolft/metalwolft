@@ -1,0 +1,25 @@
+{% set purchases = namespace(any=false) %}
+{% macro purchase_options(references, needed, label, swatch) -%}
+    {% if needed > 0 %}
+        {% if not references %}
+            {% set purchases.any = true %}
+            <div class="admin-paint__buy-row">
+                <span class="admin-paint__buy-identity"><span class="admin-paint__buy-swatch"{% if swatch %} style="background-color: {{ swatch }}"{% endif %} aria-hidden="true"></span><span class="admin-paint__buy-copy"><strong>{{ label }}</strong><small>Sin referencia · Déficit {{ liters(needed) }} L</small></span></span>
+                <span class="admin-paint__buy-amount"><strong>—</strong><small>Sin formato</small></span>
+            </div>
+        {% elif not (references | selectattr('forecast.deficit', 'equalto', 0) | list) %}
+            {% set reference = references[0] %}
+            {% set purchases.any = true %}
+            <div class="admin-paint__buy-row">
+                <span class="admin-paint__buy-identity"><span class="admin-paint__buy-swatch"{% if swatch %} style="background-color: {{ swatch }}"{% endif %} aria-hidden="true"></span><span class="admin-paint__buy-copy"><strong>{{ reference.color_name }}</strong><small>{{ reference.brand_range }} · Déficit {{ liters(reference.forecast.deficit) }} L{% if references|length > 1 %} · {{ references|length }} alternativas{% endif %}</small></span></span>
+                <span class="admin-paint__buy-amount"><strong>{{ reference.forecast.bottles }} {{ 'bote' if reference.forecast.bottles == 1 else 'botes' }}</strong><small>{{ liters(reference.forecast.package_liters) }} L por bote</small></span>
+            </div>
+        {% endif %}
+    {% endif %}
+{%- endmacro %}
+<section class="admin-paint__buy" aria-labelledby="admin-paint-buy-heading">
+    <h4 id="admin-paint-buy-heading">Compra orientativa</h4>
+    {{ purchase_options(paint_production.primer.references, paint_production.primer.needed, 'Imprimación general', none) }}
+    {% for color in paint_production.colors %}{{ purchase_options(color.references, color.needed, color.label, color.swatch) }}{% endfor %}
+    {% if not purchases.any %}<p class="admin-paint__buy-empty">No se necesitan compras</p>{% endif %}
+</section>
