@@ -74,7 +74,16 @@
     .admin-dashboard__total { background: #f5f7f9; padding: 12px 16px; }
     .admin-dashboard__total strong { color: #172d44; display: block; font-size: 20px; }
     .admin-delivery { margin-bottom: 15px; }
-    .admin-delivery .panel-heading { align-items: center; display: flex; justify-content: space-between; gap: 12px; }
+    .admin-delivery .panel-heading { align-items: center; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+    .admin-delivery > .panel-heading, .admin-paint > .panel-heading { background: #193c59; border-color: #193c59; color: #fff; }
+    .admin-delivery > .panel-heading strong, .admin-paint > .panel-heading strong { color: #fff; }
+    .admin-delivery > .panel-heading .glyphicon, .admin-paint > .panel-heading .glyphicon { margin-right: 7px; }
+    .admin-delivery > .panel-heading a, .admin-delivery > .panel-heading a:visited { color: #fff; }
+    .admin-paint__head .admin-paint__links { margin-top: 0; }
+    .admin-paint__head .btn, .admin-paint__head .btn:visited { border: 1px solid #e2e8f0; color: #193c59; font-weight: 600; }
+    .admin-paint__head .btn--inventory, .admin-paint__head .btn--inventory:visited { background: transparent; color: #fff; }
+    .admin-paint__head .btn--inventory:hover, .admin-paint__head .btn--inventory:active { background: rgba(255, 255, 255, .12); color: #fff; }
+    .admin-paint__head .btn:focus-visible, .admin-delivery > .panel-heading a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
     .admin-delivery__layout { display: grid; grid-template-columns: minmax(220px, .8fr) minmax(0, 2fr); gap: 16px; }
     .admin-delivery__controls { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
     .admin-delivery__control { align-items: center; display: flex; flex-wrap: wrap; gap: 7px; }
@@ -106,8 +115,11 @@
     .admin-paint__summary span { background: #f5f7f9; border-radius: 4px; color: #526174; padding: 9px 12px; }
     .admin-paint__summary strong { color: #183b60; display: block; font-size: 22px; line-height: 1.1; }
     .admin-paint__color { border: 1px solid #dce3e9; border-radius: 4px; margin: 10px 0; overflow: hidden; }
-    .admin-paint__color-heading { align-items: center; background: #183b60; color: #fff; display: flex; flex-wrap: wrap; gap: 7px 12px; justify-content: space-between; padding: 9px 12px; }
+    .admin-paint__color-heading { align-items: center; background: #193c59; color: #fff; display: flex; flex-wrap: wrap; gap: 7px 12px; justify-content: space-between; padding: 9px 12px; }
     .admin-paint__color-heading strong, .admin-paint__color-heading span { color: #fff; }
+    .admin-paint__heading-meta { align-items: baseline; display: flex; flex-wrap: wrap; gap: 3px 10px; }
+    .admin-paint__heading-meta strong { font-size: 15px; }
+    .admin-paint__heading-meta small { color: #e2e8f0; font-size: 12px; }
     .admin-paint__swatch { border: 1px solid #b7c3cf; border-radius: 50%; display: inline-block; height: 15px; margin-right: 7px; vertical-align: -2px; width: 15px; }
     .admin-paint__color-body { padding: 10px 12px; }
     .admin-paint__references { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin: 6px 0 12px; }
@@ -128,7 +140,10 @@
     .admin-paint__purchase { color: #263746; font-weight: 700; margin-top: 5px; }
     .admin-paint__alternatives { color: #526174; font-size: 12px; margin: 3px 0 8px; }
     .admin-paint__primer { border: 1px solid #dce3e9; border-radius: 4px; margin: 10px 0; overflow: hidden; }
-    .admin-paint__primer-heading { background: #183b60; color: #fff; padding: 9px 12px; }
+    .admin-paint__primer-heading { align-items: center; background: #52616b; color: #fff; display: flex; flex-wrap: wrap; gap: 7px 12px; justify-content: space-between; padding: 9px 12px; }
+    .admin-paint__primer-heading > strong, .admin-paint__primer-heading .admin-paint__heading-meta strong { color: #fff; }
+    .admin-paint__primer-title .glyphicon { margin-right: 7px; }
+    .admin-paint__primer-title small { color: #e2e8f0; display: block; font-size: 11px; font-weight: 400; }
     .admin-paint__primer-body { padding: 10px 12px; }
     .admin-paint__missing { background: #fff7e8; color: #735000; margin: 6px 0 12px; padding: 8px 10px; }
     .admin-paint__orders { margin-top: 5px; }
@@ -255,7 +270,7 @@
     <h3 style="margin-bottom:15px;"><b>Resumen de gestión</b></h3>
     <section class="panel panel-default admin-delivery" aria-labelledby="admin-delivery-title">
         <div class="panel-heading">
-            <strong id="admin-delivery-title">Previsión comercial de entrega</strong>
+            <strong id="admin-delivery-title"><span class="glyphicon glyphicon-calendar" aria-hidden="true"></span>Previsión comercial de entrega</strong>
             <a href="{{ url_for('deliveryestimateconfig.index_view') }}">Configuración completa</a>
         </div>
         <div class="panel-body">
@@ -346,8 +361,8 @@
     </div>
     <section class="panel panel-default admin-paint" aria-labelledby="admin-paint-heading" style="margin-bottom:15px;">
         <div class="panel-heading admin-paint__head">
-            <strong id="admin-paint-heading">Pinturas y aprovisionamiento</strong>
-            <span class="admin-paint__links"><a class="btn btn-default btn-sm" href="{{ paint_production.consumption_config_url }}">Configurar consumos medios</a><a class="btn btn-default btn-sm" href="{{ paint_production.inventory_url }}">Abrir inventario</a></span>
+            <strong id="admin-paint-heading"><span class="glyphicon glyphicon-tint" aria-hidden="true"></span>Pinturas y aprovisionamiento</strong>
+            <span class="admin-paint__links"><a class="btn btn-default btn-sm" href="{{ paint_production.consumption_config_url }}">Configurar consumos medios</a><a class="btn btn-default btn-sm btn--inventory" href="{{ paint_production.inventory_url }}">Abrir inventario</a></span>
         </div>
         <div class="panel-body">
             <div class="admin-paint__summary"><span><strong>{{ paint_production.units }}</strong>{{ 'unidad prevista' if paint_production.units == 1 else 'unidades previstas' }}</span><span><strong>{{ paint_production.colors|length }}</strong>{{ 'color' if paint_production.colors|length == 1 else 'colores' }}</span><span><strong>{{ paint_production.alert_count }}</strong>{{ 'alerta' if paint_production.alert_count == 1 else 'alertas' }}</span></div>
@@ -365,7 +380,7 @@
                 </div>
             {%- endmacro %}
             <div class="admin-paint__primer">
-                <div class="admin-paint__primer-heading"><strong>Imprimación general</strong> · {{ paint_production.units }} {{ 'reja prevista' if paint_production.units == 1 else 'rejas previstas' }} · {{ liters(paint_production.primer.needed) }} L necesarios</div>
+                <div class="admin-paint__primer-heading"><strong class="admin-paint__primer-title"><span class="glyphicon glyphicon-th-large" aria-hidden="true"></span>Imprimación general<small>Base común para todos los colores</small></strong><span class="admin-paint__heading-meta"><strong>{{ liters(paint_production.primer.needed) }} L necesarios</strong><small>{{ paint_production.units }} {{ 'reja prevista' if paint_production.units == 1 else 'rejas previstas' }}</small></span></div>
                 <div class="admin-paint__primer-body"><small>Consumo medio: {{ liters(paint_production.primer_rate) }} L/reja. Necesidad calculada una sola vez sobre todas las unidades.</small>
                     {% if paint_production.primer.references|length > 1 %}<p class="admin-paint__alternatives">Referencias alternativas: cada previsión es individual; no sumar sus existencias ni recomendaciones.</p>{% endif %}
                     <div class="admin-paint__references">{% for reference in paint_production.primer.references %}{{ forecast_reference(reference) }}{% else %}<p class="admin-paint__missing">No hay imprimación activa; no se puede recomendar una compra concreta.</p>{% endfor %}</div>
@@ -373,7 +388,7 @@
             </div>
             {% for color in paint_production.colors %}
             <div class="admin-paint__color">
-                <div class="admin-paint__color-heading"><strong>{% if color.swatch %}<span class="admin-paint__swatch" style="background-color: {{ color.swatch }}" aria-hidden="true"></span>{% endif %}{{ color.label }}</strong><span>{{ color.units }} {{ 'reja prevista' if color.units == 1 else 'rejas previstas' }} · {{ liters(color.needed) }} L de esmalte necesarios</span></div>
+                <div class="admin-paint__color-heading"><strong>{% if color.swatch %}<span class="admin-paint__swatch" style="background-color: {{ color.swatch }}" aria-hidden="true"></span>{% endif %}{{ color.label }}</strong><span class="admin-paint__heading-meta"><strong>{{ liters(color.needed) }} L de esmalte necesarios</strong><small>{{ color.units }} {{ 'reja prevista' if color.units == 1 else 'rejas previstas' }}</small></span></div>
                 <div class="admin-paint__color-body">
                     <strong>Referencias de esmalte</strong> <small>Consumo medio: {{ liters(paint_production.enamel_rate) }} L/reja</small>
                     {% if color.references|length > 1 %}<p class="admin-paint__alternatives">Referencias alternativas: cada previsión es individual; no sumar sus existencias ni recomendaciones.</p>{% endif %}
