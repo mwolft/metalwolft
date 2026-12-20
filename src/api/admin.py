@@ -2151,7 +2151,9 @@ def _paint_production_dashboard(db_session):
         minimum = reference.minimum_stock_liters
         status = "Agotado" if stock <= 0 else "Stock bajo" if stock <= minimum else "Disponible"
         item = {
-            "id": reference.id, "name": str(reference), "stock": stock,
+            "id": reference.id, "name": str(reference),
+            "display_name": f"{reference.brand_range} · {reference.color_name}",
+            "finish": reference.finish, "stock": stock,
             "minimum": minimum, "status": status,
             "history_url": url_for("paintinventory.history", reference_id=reference.id),
             "purchase_url": url_for("paintinventory.record", reference_id=reference.id, kind="purchase"),
