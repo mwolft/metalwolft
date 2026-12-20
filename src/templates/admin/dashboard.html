@@ -3,7 +3,8 @@
 {% block body %}
 <style>
     .admin-dashboard { --mw-admin-blue: #183b60; --mw-admin-red: #b52538; }
-    .admin-dashboard__section { align-items: center; background: #f5f7f9; border-left: 4px solid #52616b; border-radius: 6px; color: #52616b; display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 12px; padding: 10px 12px; font-size: 18px; font-weight: 700; }
+    .admin-dashboard__section { align-items: center; background: #f5f7f9; border-left: 4px solid #52616b; border-radius: 6px; color: #52616b; display: flex; flex-wrap: wrap; gap: 8px; margin: 32px 0 12px; padding: 10px 12px; font-size: 18px; font-weight: 700; }
+    .admin-dashboard__section--production { border-left-color: #193c59; color: #193c59; }
     .admin-dashboard__section--commercial { border-left-color: #28665c; color: #28665c; }
     .admin-dashboard__section--ads { border-left-color: #8a622e; color: #8a622e; }
     .admin-dashboard__section .glyphicon { font-size: 16px; }
@@ -76,7 +77,7 @@
     .admin-dashboard__table td:last-child { font-weight: 600; white-space: nowrap; }
     .admin-dashboard__total { background: #f5f7f9; padding: 12px 16px; }
     .admin-dashboard__total strong { color: #172d44; display: block; font-size: 20px; }
-    .admin-delivery { margin-bottom: 24px; }
+    .admin-delivery { margin-bottom: 32px; }
     .admin-delivery .panel-heading { align-items: center; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
     .admin-delivery > .panel-heading, .admin-paint > .panel-heading, .admin-production-queue > .panel-heading { background: #193c59; border-color: #193c59; color: #fff; }
     .admin-delivery > .panel-heading strong, .admin-paint > .panel-heading strong, .admin-production-queue > .panel-heading strong { color: #fff; }
@@ -299,6 +300,7 @@
 {% endmacro %}
 <div class="container-fluid admin-dashboard" style="margin-top:10px;">
     <h3 style="margin-bottom:15px;"><b>Resumen de gestión</b></h3>
+    <h4 class="admin-dashboard__section admin-dashboard__section--production"><span class="glyphicon glyphicon-wrench" aria-hidden="true"></span>Producción y planificación</h4>
     <section class="panel panel-default admin-delivery" aria-labelledby="admin-delivery-title">
         <div class="panel-heading">
             <strong id="admin-delivery-title"><span class="glyphicon glyphicon-calendar" aria-hidden="true"></span>Previsión comercial de entrega</strong>
@@ -345,7 +347,7 @@
             {% else %}<p class="text-muted">{{ delivery_error }}</p>{% endif %}
         </div>
     </section>
-    <div class="panel panel-primary admin-production-queue" style="margin-bottom:24px;">
+    <div class="panel panel-primary admin-production-queue" style="margin-bottom:32px;">
         <div class="panel-heading">
             <strong><span class="glyphicon glyphicon-wrench" aria-hidden="true"></span>PENDIENTES DE FABRICAR</strong>
             <span class="admin-production-queue__count">{{ pending_manufacturing|length }}</span>
@@ -390,7 +392,7 @@
             {% endfor %}
         </div>
     </div>
-    <section class="panel panel-default admin-paint" aria-labelledby="admin-paint-heading" style="margin-bottom:24px;">
+    <section class="panel panel-default admin-paint" aria-labelledby="admin-paint-heading" style="margin-bottom:32px;">
         <div class="panel-heading admin-paint__head">
             <strong id="admin-paint-heading"><span class="glyphicon glyphicon-tint" aria-hidden="true"></span>Pinturas y aprovisionamiento</strong>
             <span class="admin-paint__links"><a class="btn btn-default btn-sm" href="{{ paint_production.consumption_config_url }}">Configurar consumos medios</a><a class="btn btn-default btn-sm btn--inventory" href="{{ paint_production.inventory_url }}">Abrir inventario</a></span>
