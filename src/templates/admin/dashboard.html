@@ -3,11 +3,8 @@
 {% block body %}
 <style>
     .admin-dashboard { --mw-admin-blue: #183b60; --mw-admin-red: #b52538; }
-    .admin-dashboard__section { align-items: center; background: #f5f7f9; border-left: 4px solid #52616b; border-radius: 6px; color: #52616b; display: flex; flex-wrap: wrap; gap: 8px; margin: 32px 0 12px; padding: 10px 12px; font-size: 18px; font-weight: 700; }
-    .admin-dashboard__section--production { border-left-color: #193c59; color: #193c59; }
-    .admin-dashboard__section--commercial { border-left-color: #28665c; color: #28665c; }
-    .admin-dashboard__section--ads { border-left-color: #8a622e; color: #8a622e; }
     .admin-dashboard .admin-dashboard__section--area { --section-accent: #52616b; align-items: flex-start; background: none; border: 0; border-radius: 0; color: var(--section-accent); font-size: 24px; font-weight: 700; gap: 12px; margin: 56px 0 20px; padding: 0 0 20px; position: relative; }
+    .admin-dashboard .admin-dashboard__section--subarea { margin-top: 28px; }
     .admin-dashboard .admin-dashboard__section--area::after { background: linear-gradient(to right, var(--section-accent) 0 64px, #dce3e9 64px 100%); bottom: 0; content: ''; height: 3px; left: 0; position: absolute; right: 0; }
     .admin-dashboard .admin-dashboard__section--production { --section-accent: #193c59; }
     .admin-dashboard .admin-dashboard__section--commercial { --section-accent: #28665c; }
@@ -18,8 +15,6 @@
     .admin-dashboard > .admin-dashboard__section--production { margin-top: 24px; }
     .admin-dashboard > .panel { margin-bottom: 28px; }
     .admin-dashboard > .mw-analytics--dashboard { margin: 0; }
-    .admin-dashboard__section .glyphicon { font-size: 16px; }
-    .admin-dashboard__section small { color: #566579; display: block; font-size: 12px; font-weight: 400; margin-top: 4px; }
     .admin-dashboard__totals { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .admin-dashboard__card { background: #fff; border: 1px solid #dce3e9; border-radius: 6px; min-width: 0; padding: 16px; }
     .admin-dashboard__quick-access { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); }
@@ -489,7 +484,7 @@
             </div>
         </div>
     </nav>
-    <h4 class="admin-dashboard__section admin-dashboard__section--commercial"><span class="glyphicon glyphicon-signal" aria-hidden="true"></span>Evolución comercial</h4>
+    <h4 class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--subarea admin-dashboard__section--commercial"><span class="glyphicon glyphicon-signal" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Evolución comercial<small>Comparativa mensual de ventas e indicadores.</small></span></h4>
     <div class="row">
         <div class="col-md-12">
             <div class="panel panel-primary">
@@ -544,7 +539,7 @@
             </div>
         </div>
     </div>
-    <h4 class="admin-dashboard__section admin-dashboard__section--commercial"><span class="glyphicon glyphicon-star" aria-hidden="true"></span>Modelos más vendidos</h4>
+    <h4 class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--subarea admin-dashboard__section--commercial"><span class="glyphicon glyphicon-star" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Modelos más vendidos<small>Clasificación por unidades e importe registrado.</small></span></h4>
     <div class="panel panel-default">
         <div class="panel-body">
             <form class="admin-dashboard__ranking-controls" method="get" data-pjax="false">
@@ -594,7 +589,7 @@
             {% endif %}
         </div>
     </div>
-    <h4 class="admin-dashboard__section admin-dashboard__section--commercial"><span class="glyphicon glyphicon-tasks" aria-hidden="true"></span>Configuraciones vendidas</h4>
+    <h4 class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--subarea admin-dashboard__section--commercial"><span class="glyphicon glyphicon-tasks" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Configuraciones vendidas<small>Colores, anclajes y medidas elegidas.</small></span></h4>
     <div class="panel panel-default">
         <div class="panel-body">
             <form class="admin-dashboard__config-controls" method="get" data-pjax="false">
@@ -645,7 +640,7 @@
             {% endif %}
         </div>
     </div>
-    <h4 class="admin-dashboard__section admin-dashboard__section--commercial"><span class="glyphicon glyphicon-stats" aria-hidden="true"></span>Evolución por producto</h4>
+    <h4 class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--subarea admin-dashboard__section--commercial"><span class="glyphicon glyphicon-stats" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Evolución por producto<small>Tendencias mensuales de los productos seleccionados.</small></span></h4>
     <div class="panel panel-default">
         <div class="panel-body" id="product-evolution" data-url="{{ product_evolution_url }}">
             <div class="admin-dashboard__product-controls">
@@ -742,7 +737,7 @@
             {% endif %}
         </div>
     </div>
-    <h4 class="admin-dashboard__section"><span class="glyphicon glyphicon-time" aria-hidden="true"></span>Actividad reciente</h4>
+    <h4 class="admin-dashboard__section admin-dashboard__section--area"><span class="glyphicon glyphicon-time" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Actividad reciente<small>Últimos pedidos y facturas registrados.</small></span></h4>
     <div class="row">
         <div class="col-md-6 col-sm-12">
             <div class="panel panel-primary">
