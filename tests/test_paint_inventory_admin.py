@@ -15,9 +15,9 @@ from flask_admin import Admin
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from api.admin import PaintColorLinkAdminView, PaintInventoryAdminView, PaintReferenceAdminView  # noqa: E402
+from api.admin import PaintColorLinkAdminView, PaintConsumptionConfigAdminView, PaintInventoryAdminView, PaintReferenceAdminView  # noqa: E402
 from api.admin_csrf import submitted_admin_csrf_token, valid_admin_csrf_token  # noqa: E402
-from api.models import db, PaintColorLink, PaintMovement, PaintReference  # noqa: E402
+from api.models import db, PaintColorLink, PaintConsumptionConfig, PaintMovement, PaintReference  # noqa: E402
 from api.paint_inventory import paint_stock_liters  # noqa: E402
 
 
@@ -33,6 +33,7 @@ class PaintInventoryAdminTest(unittest.TestCase):
         )
         admin.add_view(PaintReferenceAdminView(PaintReference, db.session, name="Pinturas"))
         admin.add_view(PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales"))
+        admin.add_view(PaintConsumptionConfigAdminView(PaintConsumptionConfig, db.session, name="Consumos medios"))
 
         @self.app.before_request
         def protect_writes():
@@ -45,6 +46,9 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.context = self.app.app_context()
         self.context.push()
         db.create_all()
+        db.session.add(PaintConsumptionConfig(
+            id=1, enamel_liters_per_unit=Decimal("0.600"), primer_liters_per_unit=Decimal("0.600")
+        ))
         item = PaintReference(
             brand_range="Synthetic", color_name="Grey", finish="Satin", texture="Smooth",
             paint_type="Powder", category="esmalte", purchase_format_liters=Decimal("2.500"),
@@ -88,6 +92,28 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.assertIn('Color comercial', colors.get_data(as_text=True))
         self.assertEqual(PaintColorLinkAdminView.column_labels['reference'], 'Pintura')
         self.assertIn('Crear', listing.get_data(as_text=True))
+
+    def test_consumption_rates_can_be_edited_with_csrf(self):
+        path = '/admin/paintconsumptionconfig/edit/?id=1'
+        response = self.client.get(path, headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('Consumo medio de esmalte', html)
+        self.assertIn('Consumo medio de imprimación', html)
+        token = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', html).group(1)
+        data = {'enamel_liters_per_unit': '0.750', 'primer_liters_per_unit': '0.500'}
+        rejected = self.client.post(path, headers=self.headers, data=data)
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(db.session.get(PaintConsumptionConfig, 1).enamel_liters_per_unit, Decimal('0.600'))
+        invalid = self.client.post(path, headers=self.headers, data={**data, 'csrf_token': token, 'primer_liters_per_unit': '0'})
+        self.assertEqual(invalid.status_code, 200)
+        self.assertEqual(db.session.get(PaintConsumptionConfig, 1).primer_liters_per_unit, Decimal('0.600'))
+        saved = self.client.post(path, headers=self.headers, data={**data, 'csrf_token': token})
+        self.assertEqual(saved.status_code, 302)
+        db.session.expire_all()
+        config = db.session.get(PaintConsumptionConfig, 1)
+        self.assertEqual(config.enamel_liters_per_unit, Decimal('0.750'))
+        self.assertEqual(config.primer_liters_per_unit, Decimal('0.500'))
 
     def test_duplicate_prefills_only_reference_fields_until_saved(self):
         original = db.session.get(PaintReference, self.reference_id)
@@ -147,7 +173,11 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.assertIn('<div class="admin-paint__color">', template)
         self.assertNotIn('<details class="admin-paint__color">', template)
         self.assertIn('color.swatch', template)
-        self.assertLess(template.index('Referencias de pintura'), template.index('<strong>Pedidos</strong>'))
+        self.assertLess(template.index('Referencias de esmalte'), template.index('<strong>Pedidos</strong>'))
+        self.assertLess(template.index('Imprimación general'), template.index('{% for color in paint_production.colors %}'))
+        self.assertIn('Configurar consumos medios', template)
+        self.assertIn('reference.forecast.coverage_percent', template)
+        self.assertIn('Compra orientativa:', template)
         self.assertIn('reference.consumption_url', template)
         self.assertIn('color.link_url', template)
         self.assertIn('order.delivery_date.strftime', template)

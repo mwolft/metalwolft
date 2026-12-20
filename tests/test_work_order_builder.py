@@ -52,6 +52,7 @@ if HAS_DEPS:
         Orders,
         Products,
         PaintReference,
+        PaintConsumptionConfig,
         PaintColorLink,
         PaintMovement,
         Users,
@@ -972,6 +973,7 @@ class WorkOrderBuilderTest(unittest.TestCase):
     def test_paint_dashboard_forecast_filters_and_reference_alerts(self):
         self.admin.add_view(admin_module.PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory"))
         self.admin.add_view(admin_module.PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales"))
+        self.admin.add_view(admin_module.PaintConsumptionConfigAdminView(PaintConsumptionConfig, db.session, name="Consumos medios"))
         with self.app.app_context():
             paid = db.session.get(Orders, self.order_id)
             paid.checkout_session.status = "paid"
@@ -1031,7 +1033,7 @@ class WorkOrderBuilderTest(unittest.TestCase):
             self.assertEqual([item["status"] for item in forecast["inventory"]], ["Stock bajo", "Agotado", "Disponible"])
             self.assertEqual(forecast["stock_alert_count"], 2)
             self.assertEqual(forecast["alert_count"], 4)
-            self.assertLessEqual(len(forecast_queries), 8)
+            self.assertLessEqual(len(forecast_queries), 9)
             self.assertNotIn(excluded.locator, [detail["locator"] for color in forecast["colors"] for detail in color["details"]])
             self.assertNotIn(unpaid.locator, [detail["locator"] for color in forecast["colors"] for detail in color["details"]])
             self.assertNotIn(design.locator, [detail["locator"] for color in forecast["colors"] for detail in color["details"]])
@@ -1040,6 +1042,7 @@ class WorkOrderBuilderTest(unittest.TestCase):
     def test_paint_dashboard_empty_orders_still_reports_low_stock_without_n_plus_one(self):
         self.admin.add_view(admin_module.PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory"))
         self.admin.add_view(admin_module.PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales"))
+        self.admin.add_view(admin_module.PaintConsumptionConfigAdminView(PaintConsumptionConfig, db.session, name="Consumos medios"))
         with self.app.app_context():
             for index in range(12):
                 db.session.add(PaintReference(
@@ -1065,11 +1068,12 @@ class WorkOrderBuilderTest(unittest.TestCase):
             self.assertEqual(forecast["units"], 0)
             self.assertEqual(len(forecast["alerts"]), 12)
             self.assertEqual(len(forecast["inventory"]), 12)
-            self.assertLessEqual(len(queries), 5)
+            self.assertLessEqual(len(queries), 6)
 
     def test_paint_dashboard_groups_order_lines_and_sorts_by_delivery(self):
         self.admin.add_view(admin_module.PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory"))
         self.admin.add_view(admin_module.PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales"))
+        self.admin.add_view(admin_module.PaintConsumptionConfigAdminView(PaintConsumptionConfig, db.session, name="Consumos medios"))
         with self.app.app_context():
             later = db.session.get(Orders, self.order_id)
             later.checkout_session.status = "paid"
@@ -1087,6 +1091,47 @@ class WorkOrderBuilderTest(unittest.TestCase):
             self.assertEqual([order["units"] for order in color["orders"]], [3, 2])
             self.assertEqual([len(order["lines"]) for order in color["orders"]], [2, 1])
             self.assertEqual(color["orders"][0]["delivery_date"], date(2026, 10, 1))
+
+    def test_paint_forecast_keeps_enamel_alternatives_and_primer_separate(self):
+        self.admin.add_view(admin_module.PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory"))
+        self.admin.add_view(admin_module.PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales"))
+        self.admin.add_view(admin_module.PaintConsumptionConfigAdminView(PaintConsumptionConfig, db.session, name="Consumos medios"))
+        with self.app.app_context():
+            db.session.add(PaintConsumptionConfig(
+                id=1, enamel_liters_per_unit=Decimal("0.750"), primer_liters_per_unit=Decimal("0.500")
+            ))
+            order = db.session.get(Orders, self.order_id)
+            order.checkout_session.status = "paid"
+            for name, category, stock in (("A", "esmalte", "1.000"),
+                                          ("B", "esmalte", "2.000"),
+                                          ("Primer", "imprimación", "0.500"),
+                                          ("Primer B", "imprimación", "2.000")):
+                reference = PaintReference(
+                    brand_range="Synthetic", color_name=name, finish="Satin", texture="Smooth",
+                    paint_type="Powder", category=category, purchase_format_liters=Decimal("2.500"),
+                    minimum_stock_liters=Decimal("0"), is_active=True,
+                )
+                db.session.add(reference)
+                db.session.flush()
+                db.session.add(PaintColorLink(reference_id=reference.id, commercial_color_code="satinado_blanco"))
+                db.session.add(PaintMovement(reference_id=reference.id, movement_type="initial",
+                                             quantity_liters=Decimal(stock), reason="Synthetic stock"))
+            db.session.commit()
+            with self.app.test_request_context("/admin/"):
+                forecast = admin_module._paint_production_dashboard(db.session)
+            color = next(group for group in forecast["colors"] if group["code"] == "satinado_blanco")
+            self.assertEqual(color["needed"], Decimal("1.500"))
+            self.assertEqual([reference["display_name"] for reference in color["references"]],
+                             ["Synthetic · A", "Synthetic · B"])
+            self.assertEqual([reference["forecast"]["deficit"] for reference in color["references"]],
+                             [Decimal("0.500"), Decimal("0.000")])
+            self.assertEqual(forecast["primer"]["needed"], Decimal("1.000"))
+            self.assertEqual(len(forecast["primer"]["references"]), 2)
+            self.assertEqual(forecast["primer"]["references"][0]["forecast"]["deficit"], Decimal("0.500"))
+            self.assertEqual(forecast["primer"]["references"][0]["forecast"]["bottles"], 1)
+            self.assertEqual(forecast["primer"]["references"][1]["forecast"]["deficit"], Decimal("0.000"))
+            self.assertEqual(forecast["primer"]["references"][1]["forecast"]["bottles"], 0)
+            self.assertEqual(db.session.query(PaintMovement).count(), 4)
 
     def test_production_queue_accepts_confirmed_web_context_without_final_checkout_status(self):
         with self.app.app_context():

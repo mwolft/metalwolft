@@ -61,16 +61,19 @@ class PaintInventoryPostgresTest(unittest.TestCase):
         cls.engine = create_engine(url, connect_args={"options": f"-c search_path={cls.schema}"}, pool_size=4)
         cls.foundation = migration("d8e9f0a1b2c3_paint_inventory_foundations.py")
         cls.idempotency = migration("e9f0a1b2c3d4_paint_movement_idempotency.py")
+        cls.consumption = migration("c7e8f901a2b3_paint_consumption_config.py")
         with cls.engine.begin() as connection:
             connection.execute(text("CREATE TABLE existing_marker (id integer primary key)"))
             connection.execute(text("INSERT INTO existing_marker (id) VALUES (42)"))
             apply_migration(connection, cls.foundation, "upgrade")
             apply_migration(connection, cls.idempotency, "upgrade")
+            apply_migration(connection, cls.consumption, "upgrade")
 
     @classmethod
     def tearDownClass(cls):
         try:
             with cls.engine.begin() as connection:
+                apply_migration(connection, cls.consumption, "downgrade")
                 apply_migration(connection, cls.idempotency, "downgrade")
                 apply_migration(connection, cls.foundation, "downgrade")
                 assert connection.scalar(text("SELECT id FROM existing_marker")) == 42
@@ -80,6 +83,22 @@ class PaintInventoryPostgresTest(unittest.TestCase):
             with cls.manager.begin() as connection:
                 connection.execute(text(f"DROP SCHEMA {cls.schema} CASCADE"))
             cls.manager.dispose()
+
+    def test_consumption_config_migration_defaults_and_constraints(self):
+        with self.engine.begin() as connection:
+            self.assertEqual(connection.scalar(text(
+                "SELECT enamel_liters_per_unit FROM paint_consumption_config WHERE id = 1"
+            )), Decimal("0.600"))
+            self.assertEqual(connection.scalar(text(
+                "SELECT primer_liters_per_unit FROM paint_consumption_config WHERE id = 1"
+            )), Decimal("0.600"))
+            self.assertIn("paint_consumption_config", inspect(connection).get_table_names())
+        for statement in (
+            "INSERT INTO paint_consumption_config VALUES (2, 0.600, 0.600)",
+            "UPDATE paint_consumption_config SET primer_liters_per_unit = 0 WHERE id = 1",
+        ):
+            with self.assertRaises(IntegrityError), self.engine.begin() as connection:
+                connection.execute(text(statement))
 
     def new_reference(self, initial="10.000"):
         with Session(self.engine) as session:

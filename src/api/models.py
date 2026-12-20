@@ -4,6 +4,7 @@ import random
 import string
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from flask import current_app
 from slugify import slugify
 
@@ -1377,6 +1378,21 @@ class OrderDetails(db.Model):
             "shipping_type": self.shipping_type,
             "shipping_cost": self.shipping_cost
         }
+
+
+class PaintConsumptionConfig(db.Model):
+    __tablename__ = "paint_consumption_config"
+    __table_args__ = (
+        db.CheckConstraint("id = 1", name="ck_paint_consumption_singleton"),
+        db.CheckConstraint(
+            "enamel_liters_per_unit > 0 AND primer_liters_per_unit > 0",
+            name="ck_paint_consumption_rates_positive",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    enamel_liters_per_unit = db.Column(db.Numeric(8, 3), nullable=False, default=Decimal("0.600"))
+    primer_liters_per_unit = db.Column(db.Numeric(8, 3), nullable=False, default=Decimal("0.600"))
 
 
 class PaintReference(db.Model):
