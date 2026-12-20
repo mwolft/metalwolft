@@ -2187,6 +2187,7 @@ def _paint_production_dashboard(db_session):
         item = {
             "id": reference.id, "name": str(reference),
             "display_name": f"{reference.brand_range} · {reference.color_name}",
+            "brand_range": reference.brand_range, "color_name": reference.color_name,
             "finish": reference.finish, "stock": stock,
             "package_liters": reference.purchase_format_liters,
             "minimum": minimum, "status": status,
