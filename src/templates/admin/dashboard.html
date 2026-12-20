@@ -152,6 +152,12 @@
     .admin-paint__primer-body { padding: 10px 12px; }
     .admin-paint__missing { background: #fff7e8; color: #735000; margin: 6px 0 12px; padding: 8px 10px; }
     .admin-paint__orders { margin-top: 5px; }
+    .admin-paint__orders-summary { align-items: center; background: #eef2f5; color: #263746; cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 10px; list-style: none; padding: 8px 10px; }
+    .admin-paint__orders-summary::-webkit-details-marker { display: none; }
+    .admin-paint__orders-summary::after { content: '▾'; font-size: 15px; margin-left: auto; }
+    .admin-paint__orders[open] > .admin-paint__orders-summary::after { content: '▴'; }
+    .admin-paint__orders-summary:focus-visible { outline: 2px solid #193c59; outline-offset: 2px; }
+    .admin-paint__orders-summary span { color: #526174; font-size: 12px; }
     .admin-paint__order { border-top: 1px solid #dce3e9; padding: 8px 0; }
     .admin-paint__order-head { align-items: center; background: #eef2f5; color: #263746; display: flex; flex-wrap: wrap; gap: 5px 12px; justify-content: space-between; padding: 6px 9px; }
     .admin-paint__order-head a, .admin-paint__order-head a:visited, .admin-paint__links a, .admin-paint__links a:visited { color: #263746; }
@@ -405,14 +411,14 @@
                     </div>
                     {% else %}<p class="admin-paint__missing">Sin referencia vinculada a este color.</p>{% endif %}
                     <p class="admin-paint__links"><a href="{{ color.link_url }}">{{ 'Vincular otra pintura' if color.references else 'Vincular pintura' }}</a></p>
-                    <div class="admin-paint__orders">
-                        <strong>Pedidos</strong>
+                    <details class="admin-paint__orders">
+                        <summary class="admin-paint__orders-summary"><strong>Pedido</strong><span>{{ color.orders|length }} {{ 'pedido' if color.orders|length == 1 else 'pedidos' }} · {{ color.units }} {{ 'reja' if color.units == 1 else 'rejas' }} de este color</span></summary>
                         {% for order in color.orders %}
                         <div class="admin-paint__order"><div class="admin-paint__order-head"><a href="{{ order.order_url }}"><strong>{{ order.locator }}</strong></a><span>{{ order.units }} {{ 'reja' if order.units == 1 else 'rejas' }} de este color</span><span>Entrega estimada: {{ order.delivery_date.strftime('%d/%m/%Y') if order.delivery_date else 'No consta' }}</span></div>
                             {% for detail in order.lines %}<div class="admin-paint__entry"><strong>{{ detail.model }}</strong><small>Alto {{ detail.height|replace('.', ',') }} cm × Ancho {{ detail.width|replace('.', ',') }} cm</small><span>{{ detail.quantity }} {{ 'ud.' if detail.quantity == 1 else 'uds.' }}</span></div>{% endfor %}
                         </div>
                         {% endfor %}
-                    </div>
+                    </details>
                 </div>
             </div>
             {% else %}<p class="text-muted">No hay unidades previstas en estos estados.</p>{% endfor %}
