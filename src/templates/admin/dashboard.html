@@ -7,6 +7,17 @@
     .admin-dashboard__section--production { border-left-color: #193c59; color: #193c59; }
     .admin-dashboard__section--commercial { border-left-color: #28665c; color: #28665c; }
     .admin-dashboard__section--ads { border-left-color: #8a622e; color: #8a622e; }
+    .admin-dashboard .admin-dashboard__section--area { --section-accent: #52616b; align-items: flex-start; background: none; border: 0; border-radius: 0; color: var(--section-accent); font-size: 24px; font-weight: 700; gap: 12px; margin: 56px 0 20px; padding: 0 0 20px; position: relative; }
+    .admin-dashboard .admin-dashboard__section--area::after { background: linear-gradient(to right, var(--section-accent) 0 64px, #dce3e9 64px 100%); bottom: 0; content: ''; height: 3px; left: 0; position: absolute; right: 0; }
+    .admin-dashboard .admin-dashboard__section--production { --section-accent: #193c59; }
+    .admin-dashboard .admin-dashboard__section--commercial { --section-accent: #28665c; }
+    .admin-dashboard .admin-dashboard__section--ads { --section-accent: #8a622e; }
+    .admin-dashboard .admin-dashboard__section--area .glyphicon { flex: 0 0 auto; font-size: 26px; line-height: 1.15; }
+    .admin-dashboard__section-copy { display: block; min-width: 0; }
+    .admin-dashboard .admin-dashboard__section--area small { color: #526174; display: block; font-size: 13px; font-weight: 400; line-height: 1.4; margin-top: 4px; }
+    .admin-dashboard > .admin-dashboard__section--production { margin-top: 24px; }
+    .admin-dashboard > .panel { margin-bottom: 28px; }
+    .admin-dashboard > .mw-analytics--dashboard { margin: 0; }
     .admin-dashboard__section .glyphicon { font-size: 16px; }
     .admin-dashboard__section small { color: #566579; display: block; font-size: 12px; font-weight: 400; margin-top: 4px; }
     .admin-dashboard__totals { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -77,7 +88,7 @@
     .admin-dashboard__table td:last-child { font-weight: 600; white-space: nowrap; }
     .admin-dashboard__total { background: #f5f7f9; padding: 12px 16px; }
     .admin-dashboard__total strong { color: #172d44; display: block; font-size: 20px; }
-    .admin-delivery { margin-bottom: 32px; }
+    .admin-delivery { margin-bottom: 28px; }
     .admin-delivery .panel-heading { align-items: center; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
     .admin-delivery > .panel-heading, .admin-paint > .panel-heading, .admin-production-queue > .panel-heading { background: #193c59; border-color: #193c59; color: #fff; }
     .admin-delivery > .panel-heading strong, .admin-paint > .panel-heading strong, .admin-production-queue > .panel-heading strong { color: #fff; }
@@ -255,6 +266,9 @@
     .admin-production-queue__entry { overflow-wrap: anywhere; }
 
     @media (max-width: 767px) {
+        .admin-dashboard .admin-dashboard__section--area { font-size: 24px; }
+        .admin-dashboard .admin-delivery__calendar { margin-top: 0; }
+        .admin-dashboard .admin-delivery__layout { row-gap: 8px; }
         .admin-paint__references { grid-template-columns: minmax(0, 1fr); }
         .admin-delivery__layout { grid-template-columns: minmax(0, 1fr); }
         .admin-dashboard__ads-totals { grid-template-columns: minmax(0, 1fr); }
@@ -300,7 +314,7 @@
 {% endmacro %}
 <div class="container-fluid admin-dashboard" style="margin-top:10px;">
     <h3 style="margin-bottom:15px;"><b>Resumen de gestión</b></h3>
-    <h4 class="admin-dashboard__section admin-dashboard__section--production"><span class="glyphicon glyphicon-wrench" aria-hidden="true"></span>Producción y planificación</h4>
+    <h4 class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--production"><span class="glyphicon glyphicon-wrench" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Producción y planificación<small>Plazos, trabajos pendientes y necesidades de pintura.</small></span></h4>
     <section class="panel panel-default admin-delivery" aria-labelledby="admin-delivery-title">
         <div class="panel-heading">
             <strong id="admin-delivery-title"><span class="glyphicon glyphicon-calendar" aria-hidden="true"></span>Previsión comercial de entrega</strong>
@@ -347,7 +361,7 @@
             {% else %}<p class="text-muted">{{ delivery_error }}</p>{% endif %}
         </div>
     </section>
-    <div class="panel panel-primary admin-production-queue" style="margin-bottom:32px;">
+    <div class="panel panel-primary admin-production-queue">
         <div class="panel-heading">
             <strong><span class="glyphicon glyphicon-wrench" aria-hidden="true"></span>PENDIENTES DE FABRICAR</strong>
             <span class="admin-production-queue__count">{{ pending_manufacturing|length }}</span>
@@ -392,7 +406,7 @@
             {% endfor %}
         </div>
     </div>
-    <section class="panel panel-default admin-paint" aria-labelledby="admin-paint-heading" style="margin-bottom:32px;">
+    <section class="panel panel-default admin-paint" aria-labelledby="admin-paint-heading">
         <div class="panel-heading admin-paint__head">
             <strong id="admin-paint-heading"><span class="glyphicon glyphicon-tint" aria-hidden="true"></span>Pinturas y aprovisionamiento</strong>
             <span class="admin-paint__links"><a class="btn btn-default btn-sm" href="{{ paint_production.consumption_config_url }}">Configurar consumos medios</a><a class="btn btn-default btn-sm btn--inventory" href="{{ paint_production.inventory_url }}">Abrir inventario</a></span>
@@ -454,11 +468,11 @@
         </div>
     </section>
     <section class="mw-analytics mw-analytics--dashboard" aria-label="Actividad comercial">
-        <h4 class="admin-dashboard__section admin-dashboard__section--commercial"><span class="glyphicon glyphicon-stats" aria-hidden="true"></span>Actividad comercial</h4>
+        <h4 class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--commercial"><span class="glyphicon glyphicon-stats" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Actividad comercial<small>Pedidos, importes y evolución de las ventas.</small></span></h4>
         <p class="mw-analytics__intro">Resumen de pedidos registrados. No representa cobros ni facturación fiscal.</p>
         {% include 'admin/_commercial_analytics_content.html' %}
     </section>
-    <h4 class="admin-dashboard__section"><span class="glyphicon glyphicon-th-large" aria-hidden="true"></span>Accesos rápidos</h4>
+    <h4 class="admin-dashboard__section admin-dashboard__section--area"><span class="glyphicon glyphicon-th-large" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Accesos rápidos<small>Herramientas habituales de ventas y facturación.</small></span></h4>
     <nav class="admin-dashboard__quick-access" aria-label="Accesos rápidos del administrador">
         <div class="admin-dashboard__quick-group">
             <h5 class="admin-dashboard__quick-heading">Ventas</h5>
@@ -652,7 +666,7 @@
             <div id="product-chart" class="admin-dashboard__product-chart" hidden><canvas role="img" aria-label="Evolución mensual por producto"></canvas></div>
         </div>
     </div>
-    <h4 class="admin-dashboard__section admin-dashboard__section--ads"><span class="glyphicon glyphicon-bullhorn" aria-hidden="true"></span>Publicidad · Google Ads</h4>
+    <h4 class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--ads"><span class="glyphicon glyphicon-bullhorn" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Publicidad · Google Ads<small>Gasto, cobertura y compras atribuidas.</small></span></h4>
     <div class="panel panel-default">
         <div class="panel-body">
             <form class="admin-dashboard__config-controls" method="get" data-pjax="false">
@@ -796,7 +810,7 @@
             </div>
         </div>
     </div>
-    <h4 class="admin-dashboard__section"><span class="glyphicon glyphicon-info-sign" aria-hidden="true"></span>Información general <small>Totales históricos y evolución de altas.</small></h4>
+    <h4 class="admin-dashboard__section admin-dashboard__section--area"><span class="glyphicon glyphicon-info-sign" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Información general<small>Totales históricos y evolución de altas.</small></span></h4>
     <div class="admin-dashboard__totals">
         <div class="admin-dashboard__card admin-dashboard__total"><span>Productos</span><strong>{{ metrics.products_count }}</strong></div>
         <div class="admin-dashboard__card admin-dashboard__total"><span>Pedidos históricos</span><strong>{{ metrics.orders_count }}</strong></div>
