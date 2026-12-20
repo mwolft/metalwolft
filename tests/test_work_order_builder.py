@@ -971,6 +971,7 @@ class WorkOrderBuilderTest(unittest.TestCase):
 
     def test_paint_dashboard_forecast_filters_and_reference_alerts(self):
         self.admin.add_view(admin_module.PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory"))
+        self.admin.add_view(admin_module.PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales"))
         with self.app.app_context():
             paid = db.session.get(Orders, self.order_id)
             paid.checkout_session.status = "paid"
@@ -1016,6 +1017,11 @@ class WorkOrderBuilderTest(unittest.TestCase):
             self.assertEqual(forecast["units"], 7)
             self.assertEqual([color["units"] for color in forecast["colors"]], [4, 2, 1])
             self.assertEqual(len(forecast["colors"][0]["references"]), 2)
+            self.assertEqual(forecast["colors"][0]["orders"][0]["units"], 4)
+            self.assertEqual(forecast["colors"][0]["orders"][0]["locator"], paid.locator)
+            self.assertEqual(forecast["colors"][0]["swatch"], "#ffffff")
+            self.assertIn("/paintcolorlink/new/", forecast["colors"][0]["link_url"])
+            self.assertIn("/consumption/", forecast["colors"][0]["references"][0]["consumption_url"])
             self.assertEqual(forecast["colors"][0]["references"][0]["stock"], Decimal("1.000"))
             self.assertEqual(forecast["unlinked"], 2)
             self.assertEqual(len(forecast["alerts"]), 2)
@@ -1033,6 +1039,7 @@ class WorkOrderBuilderTest(unittest.TestCase):
 
     def test_paint_dashboard_empty_orders_still_reports_low_stock_without_n_plus_one(self):
         self.admin.add_view(admin_module.PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory"))
+        self.admin.add_view(admin_module.PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales"))
         with self.app.app_context():
             for index in range(12):
                 db.session.add(PaintReference(
@@ -1059,6 +1066,27 @@ class WorkOrderBuilderTest(unittest.TestCase):
             self.assertEqual(len(forecast["alerts"]), 12)
             self.assertEqual(len(forecast["inventory"]), 12)
             self.assertLessEqual(len(queries), 5)
+
+    def test_paint_dashboard_groups_order_lines_and_sorts_by_delivery(self):
+        self.admin.add_view(admin_module.PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory"))
+        self.admin.add_view(admin_module.PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales"))
+        with self.app.app_context():
+            later = db.session.get(Orders, self.order_id)
+            later.checkout_session.status = "paid"
+            later.estimated_delivery_at = date(2026, 10, 10)
+            earlier = self._create_physical_order(include_second_line=True)
+            earlier.checkout_session.status = "paid"
+            earlier.estimated_delivery_at = date(2026, 10, 1)
+            earlier.order_details[1].color = "satinado_blanco"
+            db.session.commit()
+            with self.app.test_request_context("/admin/"):
+                forecast = admin_module._paint_production_dashboard(db.session)
+            color = next(group for group in forecast["colors"] if group["code"] == "satinado_blanco")
+            self.assertEqual(color["units"], 5)
+            self.assertEqual([order["locator"] for order in color["orders"]], [earlier.locator, later.locator])
+            self.assertEqual([order["units"] for order in color["orders"]], [3, 2])
+            self.assertEqual([len(order["lines"]) for order in color["orders"]], [2, 1])
+            self.assertEqual(color["orders"][0]["delivery_date"], date(2026, 10, 1))
 
     def test_production_queue_accepts_confirmed_web_context_without_final_checkout_status(self):
         with self.app.app_context():
