@@ -102,12 +102,30 @@
     .admin-delivery__day--range.admin-delivery__day--weekend { background: repeating-linear-gradient(135deg, #e0f1e5, #e0f1e5 4px, #eef2ee 4px, #eef2ee 8px); }
     .admin-delivery__day--today { background: #205577; color: #fff; font-weight: 700; }
     .admin-paint__head { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: space-between; }
-    .admin-paint__summary { color: #526174; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; }
-    .admin-paint__color { border-top: 1px solid #e5e7eb; padding: 9px 0; }
-    .admin-paint__color-heading { color: #183b60; display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: space-between; }
-    .admin-paint__content { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px 0 2px; }
-    .admin-paint__entry { background: #f5f7f9; border-radius: 4px; min-width: 0; padding: 8px 10px; }
-    .admin-paint__entry small { color: #526174; display: block; }
+    .admin-paint__summary { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 14px; }
+    .admin-paint__summary span { background: #f5f7f9; border-radius: 4px; color: #526174; padding: 9px 12px; }
+    .admin-paint__summary strong { color: #183b60; display: block; font-size: 22px; line-height: 1.1; }
+    .admin-paint__color { border: 1px solid #dce3e9; border-radius: 4px; margin: 10px 0; overflow: hidden; }
+    .admin-paint__color-heading { align-items: center; background: #183b60; color: #fff; display: flex; flex-wrap: wrap; gap: 7px 12px; justify-content: space-between; padding: 9px 12px; }
+    .admin-paint__color-heading strong, .admin-paint__color-heading span { color: #fff; }
+    .admin-paint__swatch { border: 1px solid #b7c3cf; border-radius: 50%; display: inline-block; height: 15px; margin-right: 7px; vertical-align: -2px; width: 15px; }
+    .admin-paint__color-body { padding: 10px 12px; }
+    .admin-paint__references { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin: 6px 0 12px; }
+    .admin-paint__reference { background: #f5f7f9; border-left: 4px solid #205b36; border-radius: 3px; min-width: 0; padding: 8px 10px; }
+    .admin-paint__reference--low { border-left-color: #b47700; }
+    .admin-paint__reference--empty { border-left-color: #a12638; }
+    .admin-paint__reference-name { color: #263746; display: block; font-weight: 700; overflow-wrap: anywhere; }
+    .admin-paint__reference small { color: #526174; display: block; }
+    .admin-paint__reference-stock { color: #263746; display: block; font-size: 20px; font-weight: 700; line-height: 1.2; margin-top: 3px; }
+    .admin-paint__reference--low .admin-paint__reference-stock { color: #805308; }
+    .admin-paint__reference--empty .admin-paint__reference-stock { color: #a12638; }
+    .admin-paint__missing { background: #fff7e8; color: #735000; margin: 6px 0 12px; padding: 8px 10px; }
+    .admin-paint__orders { margin-top: 5px; }
+    .admin-paint__order { border-top: 1px solid #dce3e9; padding: 8px 0; }
+    .admin-paint__order-head { align-items: center; background: #eef2f5; color: #263746; display: flex; flex-wrap: wrap; gap: 5px 12px; justify-content: space-between; padding: 6px 9px; }
+    .admin-paint__order-head a, .admin-paint__order-head a:visited, .admin-paint__links a, .admin-paint__links a:visited { color: #263746; }
+    .admin-paint__entry { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 5px 9px; }
+    .admin-paint__entry small { color: #526174; }
     .admin-paint__links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 3px; }
     .admin-paint__inventory { margin: 14px 0 0; }
     .admin-paint__inventory .panel-heading { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: space-between; }
@@ -179,7 +197,7 @@
     .admin-production-queue__entry { overflow-wrap: anywhere; }
 
     @media (max-width: 767px) {
-        .admin-paint__content { grid-template-columns: minmax(0, 1fr); }
+        .admin-paint__references { grid-template-columns: minmax(0, 1fr); }
         .admin-delivery__layout { grid-template-columns: minmax(0, 1fr); }
         .admin-dashboard__ads-totals { grid-template-columns: minmax(0, 1fr); }
         .admin-dashboard__config-grid { grid-template-columns: minmax(0, 1fr); }
@@ -321,25 +339,30 @@
             <a class="btn btn-default btn-sm" href="{{ paint_production.inventory_url }}">Abrir inventario</a>
         </div>
         <div class="panel-body">
-            <p class="admin-paint__summary"><span><strong>{{ paint_production.units }}</strong> unidades previstas</span><span><strong>{{ paint_production.colors|length }}</strong> colores</span><span><strong>{{ paint_production.alert_count }}</strong> alertas</span></p>
+            <div class="admin-paint__summary"><span><strong>{{ paint_production.units }}</strong>{{ 'unidad prevista' if paint_production.units == 1 else 'unidades previstas' }}</span><span><strong>{{ paint_production.colors|length }}</strong>{{ 'color' if paint_production.colors|length == 1 else 'colores' }}</span><span><strong>{{ paint_production.alert_count }}</strong>{{ 'alerta' if paint_production.alert_count == 1 else 'alertas' }}</span></div>
             <h4 style="margin:0 0 5px;">Previsión de producción</h4>
             <p class="text-muted small">Pedidos pagados en pendiente, fabricación o pintura; no representa consumo previsto de litros.</p>
             {% macro liters(value) -%}{{ ('%.3f'|format(value)).rstrip('0').rstrip('.') or '0' }}{%- endmacro %}
             {% for color in paint_production.colors %}
             <div class="admin-paint__color">
-                <div class="admin-paint__color-heading"><strong>{{ color.label }}</strong><span>{{ color.units }} uds. · {{ color['details']|length }} {{ 'línea' if color['details']|length == 1 else 'líneas' }}</span></div>
-                <div class="admin-paint__content">
-                    <div>
-                        <strong>Pedidos y modelos</strong>
-                        {% for detail in color['details'] %}
-                        <div class="admin-paint__entry"><a href="{{ detail.order_url }}">{{ detail.locator }}</a> · {{ detail.model }} · {{ detail.quantity }} uds.<small>Alto {{ detail.height }} cm × Ancho {{ detail.width }} cm</small></div>
+                <div class="admin-paint__color-heading"><strong>{% if color.swatch %}<span class="admin-paint__swatch" style="background-color: {{ color.swatch }}" aria-hidden="true"></span>{% endif %}{{ color.label }}</strong><span>{{ color.units }} {{ 'reja prevista' if color.units == 1 else 'rejas previstas' }}</span></div>
+                <div class="admin-paint__color-body">
+                    <strong>Referencias de pintura</strong>
+                    {% if color.references %}
+                    <div class="admin-paint__references">
+                        {% for reference in color.references %}
+                        <div class="admin-paint__reference admin-paint__reference--{{ 'available' if reference.status == 'Disponible' else 'low' if reference.status == 'Stock bajo' else 'empty' }}"><span class="admin-paint__reference-name">{{ reference.display_name }}</span><small>{{ reference.finish }} · {{ 'Bajo mínimo' if reference.status == 'Stock bajo' else reference.status }}</small><span class="admin-paint__reference-stock">{{ liters(reference.stock) }} L</span><small>Existencias registradas; no equivale a cobertura de las {{ color.units }} {{ 'reja prevista' if color.units == 1 else 'rejas previstas' }}.</small><span class="admin-paint__links"><a href="{{ reference.history_url }}">Histórico</a><a href="{{ reference.purchase_url }}">Registrar compra</a><a href="{{ reference.consumption_url }}">Registrar consumo</a></span></div>
                         {% endfor %}
                     </div>
-                    <div>
-                        <strong>Referencias de pintura</strong>
-                        {% for reference in color.references %}
-                        <div class="admin-paint__entry"><strong>{{ reference.name }}</strong><small>{{ liters(reference.stock) }} L disponibles · mínimo {{ liters(reference.minimum) }} L · {{ reference.status }}</small><span class="admin-paint__links"><a href="{{ reference.history_url }}">Histórico</a><a href="{{ reference.purchase_url }}">Registrar compra</a></span></div>
-                        {% else %}<p class="text-warning">Sin referencia vinculada a este color.</p>{% endfor %}
+                    {% else %}<p class="admin-paint__missing">Sin referencia vinculada a este color.</p>{% endif %}
+                    <p class="admin-paint__links"><a href="{{ color.link_url }}">{{ 'Vincular otra pintura' if color.references else 'Vincular pintura' }}</a></p>
+                    <div class="admin-paint__orders">
+                        <strong>Pedidos</strong>
+                        {% for order in color.orders %}
+                        <div class="admin-paint__order"><div class="admin-paint__order-head"><a href="{{ order.order_url }}"><strong>{{ order.locator }}</strong></a><span>{{ order.units }} {{ 'reja' if order.units == 1 else 'rejas' }} de este color</span><span>Entrega estimada: {{ order.delivery_date.strftime('%d/%m/%Y') if order.delivery_date else 'No consta' }}</span></div>
+                            {% for detail in order.lines %}<div class="admin-paint__entry"><strong>{{ detail.model }}</strong><small>Alto {{ detail.height|replace('.', ',') }} cm × Ancho {{ detail.width|replace('.', ',') }} cm</small><span>{{ detail.quantity }} {{ 'ud.' if detail.quantity == 1 else 'uds.' }}</span></div>{% endfor %}
+                        </div>
+                        {% endfor %}
                     </div>
                 </div>
             </div>

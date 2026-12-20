@@ -2125,17 +2125,27 @@ def _paint_production_dashboard(db_session):
             code = str(detail.color or "").strip()
             group = groups.setdefault(code, {
                 "code": code, "label": configuration["color_label"],
-                "units": 0, "details": [], "references": [],
+                "swatch": configuration["color_swatch"],
+                "units": 0, "details": [], "orders": {}, "references": [],
+                "link_url": url_for("paintcolorlink.create_view"),
             })
             group["units"] += configuration["quantity"]
-            group["details"].append({
+            line = {
                 "locator": order.locator or f"Pedido {order.id}",
                 "model": configuration["model_name"],
                 "height": configuration["height"],
                 "width": configuration["width"],
                 "quantity": configuration["quantity"],
                 "order_url": url_for("orders.work_order_view", order_id=order.id),
+            }
+            group["details"].append(line)
+            order_group = group["orders"].setdefault(order.id, {
+                "id": order.id, "locator": line["locator"], "order_url": line["order_url"],
+                "delivery_date": order.estimated_delivery_at,
+                "units": 0, "lines": [],
             })
+            order_group["units"] += line["quantity"]
+            order_group["lines"].append(line)
 
     references = db_session.execute(
         db.select(PaintReference)
@@ -2157,6 +2167,7 @@ def _paint_production_dashboard(db_session):
             "minimum": minimum, "status": status,
             "history_url": url_for("paintinventory.history", reference_id=reference.id),
             "purchase_url": url_for("paintinventory.record", reference_id=reference.id, kind="purchase"),
+            "consumption_url": url_for("paintinventory.record", reference_id=reference.id, kind="consumption"),
         }
         inventory.append(item)
         if status != "Disponible":
@@ -2166,6 +2177,10 @@ def _paint_production_dashboard(db_session):
                 groups[link.commercial_color_code]["references"].append(item)
 
     colors = sorted(groups.values(), key=lambda group: (-group["units"], group["label"]))
+    for group in colors:
+        group["orders"] = sorted(group["orders"].values(), key=lambda order: (
+            order["delivery_date"] is None, order["delivery_date"] or date.max, order["id"]
+        ))
     unlinked = sum(not group["references"] for group in colors)
     return {
         "colors": colors, "units": sum(group["units"] for group in colors),
