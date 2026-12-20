@@ -1020,6 +1020,8 @@ class WorkOrderBuilderTest(unittest.TestCase):
             self.assertEqual(forecast["unlinked"], 2)
             self.assertEqual(len(forecast["alerts"]), 2)
             self.assertEqual(len(forecast["inventory"]), 3)
+            self.assertEqual(forecast["inventory"][0]["display_name"], "Synthetic · A")
+            self.assertEqual(forecast["inventory"][0]["finish"], "Satin")
             self.assertEqual([item["status"] for item in forecast["inventory"]], ["Stock bajo", "Agotado", "Disponible"])
             self.assertEqual(forecast["stock_alert_count"], 2)
             self.assertEqual(forecast["alert_count"], 4)
