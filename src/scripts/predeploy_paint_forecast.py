@@ -36,7 +36,7 @@ def verify_integrity(engine, *, require_defaults=False):
     with engine.connect() as connection:
         rows = connection.execute(text(
             "SELECT id, enamel_liters_per_unit, primer_liters_per_unit FROM paint_consumption_config"
-        )).tuples().all()
+        )).all()
     if len(rows) != 1 or rows[0][0] != 1 or rows[0][1] <= 0 or rows[0][2] <= 0:
         raise PredeployError("Paint consumption singleton or rates are invalid")
     if require_defaults and tuple(Decimal(str(value)) for value in rows[0][1:]) != (
