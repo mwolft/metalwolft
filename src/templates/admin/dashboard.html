@@ -462,8 +462,9 @@
         </div>
     </section>
     <section class="mw-analytics mw-analytics--dashboard" aria-label="Actividad comercial">
-        <h4 class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--commercial"><span class="glyphicon glyphicon-stats" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Actividad comercial<small>Pedidos, importes y evolución de las ventas.</small></span></h4>
+        <h4 id="dashboard-commercial-activity" class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--commercial"><span class="glyphicon glyphicon-stats" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Actividad comercial<small>Pedidos, importes y evolución de las ventas.</small></span></h4>
         <p class="mw-analytics__intro">Resumen de pedidos registrados. No representa cobros ni facturación fiscal.</p>
+        {% set analytics_anchor = 'dashboard-commercial-activity' %}
         {% include 'admin/_commercial_analytics_content.html' %}
     </section>
     <h4 class="admin-dashboard__section admin-dashboard__section--area"><span class="glyphicon glyphicon-th-large" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Accesos rápidos<small>Herramientas habituales de ventas y facturación.</small></span></h4>
@@ -483,13 +484,13 @@
             </div>
         </div>
     </nav>
-    <h4 class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--subarea admin-dashboard__section--commercial"><span class="glyphicon glyphicon-signal" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Evolución comercial<small>Comparativa mensual de ventas e indicadores.</small></span></h4>
+    <h4 id="dashboard-sales-evolution" class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--subarea admin-dashboard__section--commercial"><span class="glyphicon glyphicon-signal" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Evolución comercial<small>Comparativa mensual de ventas e indicadores.</small></span></h4>
     <div class="row">
         <div class="col-md-12">
             <div class="panel panel-primary">
                 <div class="panel-heading">Actividad mensual {{ selected_year }}</div>
                 <div class="panel-body">
-                    <form class="admin-dashboard__chart-controls" method="get" data-pjax="false">
+                    <form class="admin-dashboard__chart-controls" method="get" action="{{ request.path }}#dashboard-sales-evolution" data-pjax="false">
                         <input type="hidden" name="period" value="{{ period_kind }}">
                         <input type="hidden" name="rank_period" value="{{ rank_period_choice }}">
                         <input type="hidden" name="rank_sort" value="{{ rank_sort }}">
@@ -538,10 +539,10 @@
             </div>
         </div>
     </div>
-    <h4 class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--subarea admin-dashboard__section--commercial"><span class="glyphicon glyphicon-star" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Modelos más vendidos<small>Clasificación por unidades e importe registrado.</small></span></h4>
+    <h4 id="dashboard-model-ranking" class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--subarea admin-dashboard__section--commercial"><span class="glyphicon glyphicon-star" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Modelos más vendidos<small>Clasificación por unidades e importe registrado.</small></span></h4>
     <div class="panel panel-default">
         <div class="panel-body">
-            <form class="admin-dashboard__ranking-controls" method="get" data-pjax="false">
+            <form class="admin-dashboard__ranking-controls" method="get" action="{{ request.path }}#dashboard-model-ranking" data-pjax="false">
                 <input type="hidden" name="year" value="{{ selected_year }}">
                 <input type="hidden" name="period" value="{{ period_kind }}">
                 <input type="hidden" name="config_period" value="{{ config_period_choice }}">
@@ -588,10 +589,10 @@
             {% endif %}
         </div>
     </div>
-    <h4 class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--subarea admin-dashboard__section--commercial"><span class="glyphicon glyphicon-tasks" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Configuraciones vendidas<small>Colores, anclajes y medidas elegidas.</small></span></h4>
+    <h4 id="dashboard-sold-configurations" class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--subarea admin-dashboard__section--commercial"><span class="glyphicon glyphicon-tasks" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Configuraciones vendidas<small>Colores, anclajes y medidas elegidas.</small></span></h4>
     <div class="panel panel-default">
         <div class="panel-body">
-            <form class="admin-dashboard__config-controls" method="get" data-pjax="false">
+            <form class="admin-dashboard__config-controls" method="get" action="{{ request.path }}#dashboard-sold-configurations" data-pjax="false">
                 <input type="hidden" name="year" value="{{ selected_year }}">
                 <input type="hidden" name="period" value="{{ period_kind }}">
                 <input type="hidden" name="rank_period" value="{{ rank_period_choice }}">
@@ -660,10 +661,10 @@
             <div id="product-chart" class="admin-dashboard__product-chart" hidden><canvas role="img" aria-label="Evolución mensual por producto"></canvas></div>
         </div>
     </div>
-    <h4 class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--ads"><span class="glyphicon glyphicon-bullhorn" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Publicidad · Google Ads<small>Gasto, cobertura y compras atribuidas.</small></span></h4>
+    <h4 id="dashboard-google-ads" class="admin-dashboard__section admin-dashboard__section--area admin-dashboard__section--ads"><span class="glyphicon glyphicon-bullhorn" aria-hidden="true"></span><span class="admin-dashboard__section-copy">Publicidad · Google Ads<small>Gasto, cobertura y compras atribuidas.</small></span></h4>
     <div class="panel panel-default">
         <div class="panel-body">
-            <form class="admin-dashboard__config-controls" method="get" data-pjax="false">
+            <form class="admin-dashboard__config-controls" method="get" action="{{ request.path }}#dashboard-google-ads" data-pjax="false">
                 <input type="hidden" name="year" value="{{ selected_year }}">
                 <input type="hidden" name="period" value="{{ period_kind }}">
                 <input type="hidden" name="rank_period" value="{{ rank_period_choice }}">
