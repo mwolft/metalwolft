@@ -4,6 +4,7 @@
 <div class="container-fluid" style="max-width: 760px; margin-top: 20px;">
   {% set rectification = snapshot.operation.rectification if snapshot.operation.invoice_type == 'corrective' else none %}
   <h3>Confirmar emisión de factura manual</h3>
+  <p><strong>Tipo de factura:</strong> {{ 'Rectificativa por diferencias' if rectification else 'Ordinaria' }}</p>
   <p class="text-muted">
     {% if rectification %}
     Se emitirá una factura rectificativa por diferencias en serie R. El número fiscal se asignará al confirmar.

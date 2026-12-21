@@ -1,3 +1,4 @@
+import re
 import sys
 import unittest
 from datetime import date, datetime
@@ -507,6 +508,123 @@ class ManualInvoiceDraftAdminViewTest(unittest.TestCase):
                     return f"{path}?id={draft_id}"
                 return path
         self.fail(f"Route {suffix} was not registered")
+
+    def _submit_draft(self, *, draft_id=None, lines, nature="ordinary", deleted=()):
+        suffix = ".edit_view" if draft_id is not None else ".create_view"
+        url = self._route(suffix, draft_id=draft_id)
+        html = self.client.get(url, headers=self.auth).get_data(as_text=True)
+        csrf = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', html).group(1)
+        data = {
+            "csrf_token": csrf, "document_nature": nature,
+            "client_name": "Cliente", "client_tax_id": "B12345678", "client_address": "Calle 1",
+            "client_postal_code": "13001", "client_city": "Ciudad Real", "client_country_code": "ES",
+            "currency": "EUR", "issue_date": "2026-08-17",
+        }
+        if nature == "corrective":
+            data.update(
+                external_original_invoice_number="ORIG-001", external_original_issue_date="2026-08-01",
+                rectification_reason="other", rectification_aeat_type="R4",
+            )
+        for index, (line_id, position, concept, base, rate) in enumerate(lines):
+            prefix = f"lines-{index}"
+            data[f"{prefix}-position"] = str(position)
+            data[f"{prefix}-concept"] = concept
+            data[f"{prefix}-tax_base"] = base
+            data[f"{prefix}-tax_rate"] = rate
+            if line_id is not None:
+                data[f"{prefix}-id"] = str(line_id)
+            if index in deleted:
+                data[f"del-{prefix}"] = "y"
+        return self.client.post(url, data=data, headers=self.auth)
+
+    def test_create_renumbers_multiple_lines_and_ignores_blank_rows(self):
+        response = self._submit_draft(lines=[
+            (None, 1, "Servicio A", "100.00", "21.00"),
+            (None, 1, "", "", ""),
+            (None, 1, "Servicio B", "20.00", "21.00"),
+        ])
+        self.assertEqual(response.status_code, 302)
+        with self.app.app_context():
+            created = self.db.session.query(self.ManualInvoiceDraft).filter_by(client_name="Cliente").order_by(
+                self.ManualInvoiceDraft.id.desc()
+            ).first()
+            self.assertEqual([(line.position, line.concept) for line in created.lines], [
+                (1, "Servicio A"), (2, "Servicio B"),
+            ])
+
+    def test_edit_reorders_deletes_and_keeps_type_selected(self):
+        with self.app.app_context():
+            first = self.db.session.query(self.ManualInvoiceDraftLine).filter_by(
+                manual_invoice_draft_id=self.draft_id
+            ).one()
+            first_id = first.id
+        response = self._submit_draft(draft_id=self.draft_id, nature="corrective", lines=[
+            (first_id, 2, "Servicio A", "-41.24", "21.00"),
+            (None, 1, "Servicio B", "10.00", "21.00"),
+        ])
+        self.assertEqual(response.status_code, 302)
+        with self.app.app_context():
+            draft = self.db.session.get(self.ManualInvoiceDraft, self.draft_id)
+            self.assertEqual(draft.document_nature, "corrective")
+            self.assertEqual([(line.position, line.concept) for line in draft.lines], [
+                (1, "Servicio B"), (2, "Servicio A"),
+            ])
+            second_id = next(line.id for line in draft.lines if line.concept == "Servicio B")
+        edit_html = self.client.get(self._route(".edit_view", draft_id=self.draft_id), headers=self.auth).get_data(as_text=True)
+        self.assertRegex(edit_html, r'<option[^>]*selected[^>]*value="corrective"')
+        response = self._submit_draft(draft_id=self.draft_id, nature="corrective", lines=[
+            (second_id, 1, "Servicio B", "10.00", "21.00"),
+            (first_id, 2, "Servicio A", "-41.24", "21.00"),
+        ], deleted=(0,))
+        self.assertEqual(response.status_code, 302)
+        with self.app.app_context():
+            draft = self.db.session.get(self.ManualInvoiceDraft, self.draft_id)
+            self.assertEqual([(line.position, line.concept) for line in draft.lines], [(1, "Servicio A")])
+
+    def test_partial_inline_row_is_rejected_without_writing(self):
+        with self.app.app_context():
+            line_id = self.db.session.query(self.ManualInvoiceDraftLine).filter_by(
+                manual_invoice_draft_id=self.draft_id
+            ).one().id
+        response = self._submit_draft(draft_id=self.draft_id, lines=[
+            (line_id, 1, "Servicio", "100.00", "21.00"),
+            (None, 1, "Solo concepto", "", ""),
+        ])
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Completa concepto", response.get_data(as_text=True))
+        with self.app.app_context():
+            lines = self.db.session.query(self.ManualInvoiceDraftLine).filter_by(
+                manual_invoice_draft_id=self.draft_id
+            ).all()
+            self.assertEqual([(line.position, line.concept) for line in lines], [(1, "Servicio")])
+
+    def test_edit_swaps_two_existing_positions_without_unique_conflict(self):
+        with self.app.app_context():
+            first_id = self.db.session.query(self.ManualInvoiceDraftLine).filter_by(
+                manual_invoice_draft_id=self.draft_id
+            ).one().id
+        response = self._submit_draft(draft_id=self.draft_id, lines=[
+            (first_id, 1, "Servicio", "100.00", "21.00"),
+            (None, 2, "Segunda", "20.00", "21.00"),
+        ])
+        self.assertEqual(response.status_code, 302)
+        with self.app.app_context():
+            lines = self.db.session.query(self.ManualInvoiceDraftLine).filter_by(
+                manual_invoice_draft_id=self.draft_id
+            ).order_by(self.ManualInvoiceDraftLine.position).all()
+            first_id, second_id = (line.id for line in lines)
+        response = self._submit_draft(draft_id=self.draft_id, lines=[
+            (first_id, 2, "Servicio", "100.00", "21.00"),
+            (second_id, 1, "Segunda", "20.00", "21.00"),
+        ])
+        self.assertEqual(response.status_code, 302)
+        with self.app.app_context():
+            lines = self.db.session.query(self.ManualInvoiceDraftLine).filter_by(
+                manual_invoice_draft_id=self.draft_id
+            ).order_by(self.ManualInvoiceDraftLine.position).all()
+            self.assertEqual([(line.id, line.position) for line in lines], [
+                (second_id, 1), (first_id, 2),
+            ])
 
     def test_list_loads_and_draft_has_edit_route(self):
         response = self.client.get(self._route(".index_view"), headers=self.auth)

@@ -5583,6 +5583,10 @@ class ManualInvoiceDraftAdminView(SafeModelView):
         },
     }
     column_formatters = {
+        "document_nature": lambda view, context, model, name: (
+            "Rectificativa por diferencias"
+            if model.document_nature == ManualInvoiceDraft.NATURE_CORRECTIVE else "Ordinaria"
+        ),
         "issue_action": lambda view, context, model, name: (
             Markup(
                 f'<a class="btn btn-primary btn-xs" href="{view.get_url(".confirm_issue", draft_id=model.id)}">'
@@ -5598,6 +5602,40 @@ class ManualInvoiceDraftAdminView(SafeModelView):
             model.created_by = invoice_admin_actor_from_basic_auth(request.authorization)
         elif model.status != ManualInvoiceDraft.STATUS_DRAFT:
             raise ValueError("Una factura manual emitida no puede editarse.")
+        self._normalize_draft_lines(model)
+
+    def _normalize_draft_lines(self, draft):
+        lines = []
+        for line in list(draft.lines):
+            if line in self.session.deleted:
+                continue
+            has_concept = bool((line.concept or "").strip())
+            has_base = line.tax_base is not None
+            has_rate = line.tax_rate is not None
+            if not (has_concept or has_base or has_rate):
+                draft.lines.remove(line)
+                continue
+            if not (has_concept and has_base and has_rate):
+                raise ValueError("Completa concepto, base imponible e IVA de cada línea o elimina la línea vacía.")
+            lines.append(line)
+
+        ordered = [line for _, line in sorted(
+            enumerate(lines), key=lambda pair: (pair[1].position or 0, pair[0])
+        )]
+        with self.session.no_autoflush:
+            if draft.id is not None:
+                self.session.query(ManualInvoiceDraft.id).filter_by(id=draft.id).with_for_update().one()
+                max_position = self.session.query(db.func.max(ManualInvoiceDraftLine.position)).filter_by(
+                    manual_invoice_draft_id=draft.id
+                ).scalar() or 0
+            else:
+                max_position = 0
+
+        for offset, line in enumerate(lines, start=1):
+            line.position = max_position + offset
+        self.session.flush()
+        for position, line in enumerate(ordered, start=1):
+            line.position = position
 
     @expose("/edit/", methods=("GET", "POST"))
     def edit_view(self):
