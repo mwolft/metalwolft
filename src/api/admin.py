@@ -5569,7 +5569,7 @@ class ManualInvoiceDraftAdminView(SafeModelView):
         "document_nature": {
             "choices": [
                 (ManualInvoiceDraft.NATURE_ORDINARY, "Factura ordinaria"),
-                (ManualInvoiceDraft.NATURE_CORRECTIVE, "Abono / corrección de factura anterior"),
+                (ManualInvoiceDraft.NATURE_CORRECTIVE, "Factura rectificativa por diferencias"),
             ],
             "default": ManualInvoiceDraft.NATURE_ORDINARY,
         },

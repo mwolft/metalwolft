@@ -27,7 +27,7 @@ class ManualIssuedInvoiceResult:
 
 
 def issue_manual_invoice(*, db_session, draft_id, issuer, actor=None):
-    """Issue a manual ordinary invoice or corrective credit exactly once."""
+    """Issue a manual ordinary invoice or signed partial corrective exactly once."""
     draft = None
     try:
         draft = _lock_draft_for_update(db_session, draft_id)
@@ -168,8 +168,8 @@ def _corrective_invoice_record(draft, *, invoice_number, snapshot, snapshot_hash
     rectification = snapshot["operation"]["rectification"]
     customer = snapshot["customer"]
     total = _snapshot_total(snapshot)
-    if total >= 0:
-        raise InvoiceIssueError("El abono manual debe tener un total negativo.")
+    if total == 0:
+        raise InvoiceIssueError("La rectificativa manual debe tener un total distinto de cero.")
 
     external_reference = rectification.get("original_reference_type") == "external"
     return Invoices(
@@ -208,15 +208,17 @@ def _snapshot_total(snapshot):
 
 
 def _validate_corrective_amount_within_original(db_session, *, original_invoice, corrective_snapshot):
-    """Keep manually linked partial credits within the original fiscal amounts."""
+    """Keep linked reductions within the original after signed prior corrections."""
     original_snapshot = getattr(original_invoice, "invoice_snapshot", None)
     if not isinstance(original_snapshot, dict):
         raise InvoiceIssueError("La factura original moderna no tiene snapshot fiscal válido.")
 
     original_totals = _snapshot_amounts(original_snapshot, "La factura original moderna")
-    requested_totals = _snapshot_amounts(corrective_snapshot, "El abono manual")
-    if any(value >= 0 for value in requested_totals.values()):
-        raise InvoiceIssueError("El abono manual debe tener importes fiscales negativos.")
+    requested_totals = _snapshot_amounts(corrective_snapshot, "La rectificativa manual")
+    if requested_totals["tax_base"] == 0 or requested_totals["total_amount"] * requested_totals["tax_base"] <= 0:
+        raise InvoiceIssueError("La rectificativa manual tiene importes fiscales incoherentes.")
+    if requested_totals["tax_amount"] * requested_totals["tax_base"] < 0:
+        raise InvoiceIssueError("La cuota de IVA rectificativa tiene un signo incoherente.")
 
     used = {field: Decimal("0.00") for field in original_totals}
     existing_credits = (
@@ -229,14 +231,13 @@ def _validate_corrective_amount_within_original(db_session, *, original_invoice,
         if not isinstance(snapshot, dict):
             raise InvoiceIssueError("Una rectificativa previa no tiene snapshot fiscal válido.")
         credit_totals = _snapshot_amounts(snapshot, "Una rectificativa previa")
-        if any(value > 0 for value in credit_totals.values()):
-            raise InvoiceIssueError("Una rectificativa previa tiene importes fiscales incompatibles.")
         for field, value in credit_totals.items():
-            used[field] += abs(value)
+            used[field] += value
 
-    for field, original_amount in original_totals.items():
-        if original_amount < 0 or used[field] + abs(requested_totals[field]) > original_amount:
-            raise InvoiceIssueError("El abono supera los importes fiscales pendientes de la factura original.")
+    if requested_totals["tax_base"] < 0:
+        for field, original_amount in original_totals.items():
+            if original_amount < 0 or original_amount + used[field] + requested_totals[field] < 0:
+                raise InvoiceIssueError("El abono supera los importes fiscales pendientes de la factura original.")
 
 
 def _snapshot_amounts(snapshot, subject):

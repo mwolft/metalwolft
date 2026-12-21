@@ -329,6 +329,7 @@ def _render_invoice_snapshot_pdf(*, invoice_number, issued_at, snapshot, snapsho
             invoice_number=invoice_number,
             issued_at=issued_at,
             operation=operation,
+            total_amount=snapshot["totals"]["total_amount"],
             available_width=available_width,
             styles=style_map,
         ),
@@ -376,7 +377,7 @@ def _render_invoice_snapshot_pdf(*, invoice_number, issued_at, snapshot, snapsho
     return buffer.getvalue()
 
 
-def _build_invoice_header(*, invoice_number, issued_at, operation, available_width, styles):
+def _build_invoice_header(*, invoice_number, issued_at, operation, total_amount, available_width, styles):
     from reportlab.lib import colors
     from reportlab.lib.units import cm
     from reportlab.platypus import Image, Paragraph, Table, TableStyle
@@ -407,6 +408,7 @@ def _build_invoice_header(*, invoice_number, issued_at, operation, available_wid
     metadata = [
         "<font size='12'><b>Factura rectificativa / abono</b></font>"
         if isinstance(rectification, dict) and rectification.get("rectification_scope") == "partial"
+        and Decimal(str(total_amount)) < 0
         else "<font size='12'><b>Factura rectificativa</b></font>"
         if isinstance(rectification, dict)
         else "<font size='12'><b>FACTURA</b></font>",

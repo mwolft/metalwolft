@@ -398,6 +398,25 @@ class AeatSalesLedgerServiceTest(unittest.TestCase):
         self.assertEqual(sheet["X3"].value, -8.68)
         self.assertEqual(sheet["U3"].value, -50)
 
+    def test_manual_external_partial_rectification_exports_with_positive_amounts(self):
+        accounting_entry = manual_external_partial_entry()
+        snapshot = accounting_entry.invoice.invoice_snapshot
+        snapshot["lines"][0].update(tax_base="41.24", tax_amount="8.66", line_total="49.90")
+        snapshot["totals"].update(tax_base="41.24", tax_amount="8.66", total_amount="49.90")
+        accounting_entry.invoice.invoice_snapshot_hash = calculate_invoice_snapshot_hash(snapshot)
+        accounting_entry.taxable_base = Decimal("41.24")
+        accounting_entry.vat_amount = Decimal("8.66")
+        accounting_entry.total_amount = Decimal("49.90")
+        with temp_export_dir() as tmpdir:
+            _, workbook = export_and_open([accounting_entry], tmpdir / "aeat.xlsx")
+            sheet = workbook[AEAT_SALES_LEDGER_SHEET_NAME]
+        self.assertEqual(sheet["F3"].value, "R4")
+        self.assertEqual(sheet["H3"].value, 41.24)
+        self.assertEqual(sheet["V3"].value, 41.24)
+        self.assertEqual(sheet["W3"].value, 21)
+        self.assertEqual(sheet["X3"].value, 8.66)
+        self.assertEqual(sheet["U3"].value, 49.9)
+
     def test_manual_external_partial_rectification_rejects_an_invalid_hash(self):
         accounting_entry = manual_external_partial_entry()
         accounting_entry.invoice.invoice_snapshot_hash = "invalid"

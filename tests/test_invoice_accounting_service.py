@@ -340,7 +340,7 @@ class AccountingEntryServiceSQLiteTest(unittest.TestCase):
         db.session.commit()
         return original, rectification
 
-    def make_manual_external_partial_rectification(self):
+    def make_manual_external_partial_rectification(self, tax_base=Decimal("-41.32")):
         draft = SimpleNamespace(
             id=88,
             document_nature="corrective",
@@ -365,7 +365,7 @@ class AccountingEntryServiceSQLiteTest(unittest.TestCase):
                 id=1,
                 position=1,
                 concept="Compensación parcial factura JUL-2026-002",
-                tax_base=Decimal("-41.32"),
+                tax_base=tax_base,
                 tax_rate=Decimal("21.00"),
             )],
         )
@@ -382,7 +382,7 @@ class AccountingEntryServiceSQLiteTest(unittest.TestCase):
             rectification_type="differences",
             rectification_reason="other",
             rectification_aeat_type="R4",
-            amount=-50.00,
+            amount=float(fiscal_snapshot["totals"]["total_amount"]),
             client_name="Aritz Elizegi",
             client_address="Calle Cliente 1",
             client_cif="44169382K",
@@ -473,6 +473,13 @@ class AccountingEntryServiceSQLiteTest(unittest.TestCase):
         self.assertEqual(entry.total_amount, Decimal("-50.00"))
         self.assertEqual(rectification.invoice_snapshot, snapshot_before)
         self.assertEqual(rectification.invoice_snapshot_hash, hash_before)
+
+    def test_manual_external_partial_rectification_copies_positive_snapshot_amounts(self):
+        rectification = self.make_manual_external_partial_rectification(Decimal("41.24"))
+        entry = create_accounting_entry(rectification, db_session=db.session)
+        self.assertEqual(entry.taxable_base, Decimal("41.24"))
+        self.assertEqual(entry.vat_amount, Decimal("8.66"))
+        self.assertEqual(entry.total_amount, Decimal("49.90"))
 
     def test_total_rectification_v3_is_idempotent(self):
         _, rectification = self.make_total_rectification()

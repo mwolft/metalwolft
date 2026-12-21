@@ -431,6 +431,18 @@ class InvoicePdfServiceTest(unittest.TestCase):
         self.assertIn("-8,68 €", text)
         self.assertIn("-50,00 €", text)
 
+        line.tax_base = Decimal("41.24")
+        positive_snapshot = build_manual_invoice_snapshot(draft, issuer, issue_date=date(2026, 8, 17))
+        positive_invoice = SnapshotOnlyInvoice(invoice_number="R2026000092", invoice_snapshot=positive_snapshot)
+        with temp_invoice_dir() as tmpdir:
+            result = generate_invoice_pdf(positive_invoice, output_dir=tmpdir)
+            positive_text = normalized_pdf_text(Path(tmpdir) / result.filename)
+        self.assertIn("Factura rectificativa", positive_text)
+        self.assertNotIn("Factura rectificativa / abono", positive_text)
+        self.assertIn("41,24 €", positive_text)
+        self.assertIn("8,66 €", positive_text)
+        self.assertIn("49,90 €", positive_text)
+
     def test_pdf_v3_rejects_a_rectification_without_original_reference(self):
         fiscal_snapshot = rectification_snapshot_v3()
         del fiscal_snapshot["operation"]["rectification"]["original_invoice_number"]
