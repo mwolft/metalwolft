@@ -43,8 +43,8 @@ def build_manual_invoice_snapshot(draft, issuer, *, issue_date, actor=None, orig
     total_amount = sum((_decimal(line["line_total"], "lines.line_total") for line in lines), Decimal("0.00"))
     if document_nature == "ordinary" and total_amount <= 0:
         raise InvoiceSnapshotValidationError("totals.total_amount", "El total debe ser mayor que cero.")
-    if document_nature == "corrective" and total_amount >= 0:
-        raise InvoiceSnapshotValidationError("totals.total_amount", "El abono debe tener un total negativo.")
+    if document_nature == "corrective" and total_amount == 0:
+        raise InvoiceSnapshotValidationError("totals.total_amount", "La rectificativa debe tener un total distinto de cero.")
 
     customer = {
         "legal_name": str(draft.client_name).strip(),
@@ -265,9 +265,9 @@ def _lines(draft, *, document_nature):
     tax_base = _money_decimal(getattr(line, "tax_base", None), "lines.1.tax_base")
     tax_rate = _money_decimal(getattr(line, "tax_rate", None), "lines.1.tax_rate")
     if document_nature == "ordinary" and tax_base <= 0:
-        raise InvoiceSnapshotValidationError("lines.1.tax_base", "La base imponible debe ser mayor que cero.")
-    if document_nature == "corrective" and tax_base >= 0:
-        raise InvoiceSnapshotValidationError("lines.1.tax_base", "La base imponible del abono debe ser negativa.")
+        raise InvoiceSnapshotValidationError("lines.1.tax_base", "La base imponible debe ser mayor que cero. Para rectificar, selecciona el tipo de documento rectificativo.")
+    if document_nature == "corrective" and tax_base == 0:
+        raise InvoiceSnapshotValidationError("lines.1.tax_base", "La base imponible rectificativa debe ser distinta de cero.")
     if tax_rate < 0:
         raise InvoiceSnapshotValidationError("lines.1.tax_rate", "El tipo de IVA no puede ser negativo.")
     tax_amount = _round(tax_base * tax_rate / Decimal("100"))

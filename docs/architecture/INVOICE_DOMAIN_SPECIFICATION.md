@@ -249,6 +249,8 @@ El renderer PDF no calcula impuestos ni precios. Para v1 conserva su presentaci�
 
 Las rectificativas totales nuevas se construyen como `schema_version: 3` exclusivamente desde el snapshot inmutable v2 de la factura original. Conservan en `operation.rectification` la referencia congelada a la original, el motivo interno y `aeat_type` (`R1` a `R5`).
 
+Las rectificativas manuales parciales por diferencias pueden registrar bases y totales positivos o negativos, siempre distintos de cero. El signo se conserva en las cuotas, PDF, contabilidad y libro fiscal; la factura ordinaria sigue exigiendo importes positivos. Esta decision acotada no define la politica general de devoluciones o reembolsos.
+
 `aeat_type` es una clasificación fiscal explícita: no se infiere a partir de `rectification_reason`. En el alcance operativo actual solo se emiten `R1` y `R4`; `R2`, `R3` y `R5` permanecen reservados para flujos que todavía no existen. El servicio de emisión persiste el mismo valor en `Invoices.rectification_aeat_type` y en el snapshot antes de calcular su hash.
 
 El campo es aditivo y opcional dentro de v3 para preservar rectificativas v3 históricas ya emitidas: no se reescriben sus JSON ni hashes y se muestran como `Sin clasificación AEAT`. Todas las nuevas rectificativas deben incluirlo.

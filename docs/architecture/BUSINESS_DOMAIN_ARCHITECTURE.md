@@ -837,6 +837,21 @@ Elementos todavia pendientes:
 - Tratamiento de identificacion fiscal extranjera.
 - Soporte futuro de factura simplificada F2, si se aprueba como politica separada.
 
+## BA-012 — Signo de las rectificativas manuales por diferencias
+
+Estado: Aprobada para el flujo manual parcial.
+
+Decision:
+
+- Una rectificativa manual parcial por diferencias puede aumentar o reducir la base imponible de la factura original. Su base y su total deben ser distintos de cero y tener el mismo signo; la cuota de IVA conserva ese signo o es cero cuando el tipo es cero.
+- Las facturas ordinarias siguen exigiendo base y total positivos. El tipo de documento debe seleccionarse expresamente en el borrador; el signo de la base no convierte una factura ordinaria en rectificativa.
+- La rectificativa conserva la referencia fiscal a la original y el snapshot inmutable. Una reduccion vinculada a una factura moderna no puede superar el importe original pendiente, considerando las rectificaciones anteriores con su signo.
+
+Consecuencias:
+
+- PDF, contabilidad y libro fiscal presentan los importes firmados del snapshot, sin invertirlos ni recalcularlos.
+- No se modifican facturas emitidas ni se decide la politica general de devoluciones, reembolsos o rectificaciones totales.
+
 # Decisiones pendientes
 
 ## Momento fiscal de emision cuando existe pago anticipado

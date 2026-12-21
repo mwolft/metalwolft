@@ -15,7 +15,7 @@ if str(SRC_DIR) not in sys.path:
 from api.invoice_issue_service import InvoiceIssueError
 from api.invoice_snapshot_builder import build_rectification_snapshot_from_invoice
 from api.invoice_snapshot_integrity import calculate_invoice_snapshot_hash
-from api.manual_invoice_issue_service import issue_manual_invoice
+from api.manual_invoice_issue_service import _validate_corrective_amount_within_original, issue_manual_invoice
 from api.manual_invoice_snapshot_builder import (
     MANUAL_CORRECTIVE_SNAPSHOT_GENERATOR,
     build_manual_invoice_snapshot,
@@ -266,8 +266,58 @@ class ManualInvoiceSnapshotTest(unittest.TestCase):
         self.assertEqual(rectification["original_invoice_id"], 301)
         self.assertEqual(rectification["original_invoice_number"], "F2026000301")
 
+    def test_corrective_differences_allow_both_signs_with_signed_vat(self):
+        target = corrective_draft()
+        target.lines[0].tax_base = Decimal("-41.24")
+        negative = build_manual_invoice_snapshot(target, issuer(), issue_date=target.issue_date)
+        self.assertEqual(
+            (negative["totals"]["tax_base"], negative["totals"]["tax_amount"], negative["totals"]["total_amount"]),
+            ("-41.24", "-8.66", "-49.90"),
+        )
+
+        target.lines[0].tax_base = Decimal("41.24")
+        positive = build_manual_invoice_snapshot(target, issuer(), issue_date=target.issue_date)
+        self.assertEqual(
+            (positive["totals"]["tax_base"], positive["totals"]["tax_amount"], positive["totals"]["total_amount"]),
+            ("41.24", "8.66", "49.90"),
+        )
+        target.lines[0].tax_base = Decimal("0.00")
+        with self.assertRaisesRegex(ValueError, "distinta de cero"):
+            build_manual_invoice_snapshot(target, issuer(), issue_date=target.issue_date)
+
+        target.document_nature = "ordinary"
+        target.lines[0].tax_base = Decimal("-41.24")
+        with self.assertRaisesRegex(ValueError, "base imponible debe ser mayor"):
+            build_manual_invoice_snapshot(target, issuer(), issue_date=target.issue_date)
+
 
 class ManualInvoiceIssueServiceTest(unittest.TestCase):
+    def test_linked_reductions_account_for_prior_signed_rectifications(self):
+        original = SimpleNamespace(
+            id=5,
+            invoice_snapshot={"totals": {"tax_base": "100.00", "tax_amount": "21.00", "total_amount": "121.00"}},
+        )
+        prior = [
+            SimpleNamespace(invoice_snapshot={"totals": {"tax_base": "-80.00", "tax_amount": "-16.80", "total_amount": "-96.80"}}),
+            SimpleNamespace(invoice_snapshot={"totals": {"tax_base": "10.00", "tax_amount": "2.10", "total_amount": "12.10"}}),
+        ]
+        query = SimpleNamespace(filter_by=lambda **kwargs: SimpleNamespace(all=lambda: prior))
+        session = SimpleNamespace(query=lambda model: query)
+        with patch("api.manual_invoice_issue_service._invoice_model", return_value=FakeInvoice):
+            _validate_corrective_amount_within_original(
+                session, original_invoice=original,
+                corrective_snapshot={"totals": {"tax_base": "-30.00", "tax_amount": "-6.30", "total_amount": "-36.30"}},
+            )
+            with self.assertRaisesRegex(InvoiceIssueError, "supera los importes"):
+                _validate_corrective_amount_within_original(
+                    session, original_invoice=original,
+                    corrective_snapshot={"totals": {"tax_base": "-30.01", "tax_amount": "-6.30", "total_amount": "-36.31"}},
+                )
+            _validate_corrective_amount_within_original(
+                session, original_invoice=original,
+                corrective_snapshot={"totals": {"tax_base": "41.24", "tax_amount": "8.66", "total_amount": "49.90"}},
+            )
+
     def test_issues_once_with_null_order_and_fiscal_snapshot(self):
         session = FakeSession()
         target = draft()
@@ -332,6 +382,18 @@ class ManualInvoiceIssueServiceTest(unittest.TestCase):
         self.assertFalse(retry.created)
         self.assertEqual(retry.invoice_number, "R2026000003")
         self.assertEqual(allocate.call_count, 1)
+
+    def test_issues_positive_external_corrective_in_r_series(self):
+        session = FakeSession()
+        target = corrective_draft()
+        target.lines[0].tax_base = Decimal("41.24")
+        allocation = SimpleNamespace(invoice_number="R2026000004")
+        with patch("api.manual_invoice_issue_service._lock_draft_for_update", return_value=target), patch(
+            "api.manual_invoice_issue_service.acquire_next_invoice_number", return_value=allocation
+        ), patch("api.manual_invoice_issue_service._invoice_model", return_value=FakeInvoice):
+            result = issue_manual_invoice(db_session=session, draft_id=target.id, issuer=issuer())
+        self.assertEqual(result.invoice.invoice_type, "corrective")
+        self.assertEqual(result.invoice.invoice_snapshot["totals"]["total_amount"], "49.90")
 
     def test_validation_happens_before_number_allocation(self):
         session = FakeSession()
@@ -521,6 +583,22 @@ class ManualInvoiceDraftAdminViewTest(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         with self.app.app_context():
             self.assertIsNone(self.db.session.get(self.ManualInvoiceDraft, self.draft_id).issued_invoice_id)
+
+    def test_external_corrective_preview_accepts_negative_and_positive_differences(self):
+        for base, expected in ((Decimal("-41.24"), b"-49.90"), (Decimal("41.24"), b"49.90")):
+            with self.app.app_context():
+                target = self.db.session.get(self.ManualInvoiceDraft, self.draft_id)
+                target.document_nature = "corrective"
+                target.external_original_invoice_number = "JUL-2026-002"
+                target.external_original_issue_date = date(2026, 7, 14)
+                target.rectification_reason = "other"
+                target.rectification_aeat_type = "R4"
+                target.lines[0].tax_base = base
+                self.db.session.commit()
+            with patch.object(self.admin_module, "build_invoice_issuer_from_config", return_value=issuer()):
+                response = self.client.get(self._route(".confirm_issue", draft_id=self.draft_id), headers=self.auth)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(expected, response.data)
 
     def test_ordinary_preview_needs_no_original(self):
         with patch.object(self.admin_module, "build_invoice_issuer_from_config", return_value=issuer()):
