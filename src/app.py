@@ -5,7 +5,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 import re
 import logging
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -54,11 +54,14 @@ STOREFRONT_URL = "https://www.metalwolft.com"
 PRODUCT_REDIRECT_QUERY_KEYS = frozenset({
     "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
 })
-# Keep the legacy shell where crossing origins could discard account, cart or payment state.
-LEGACY_SPA_RETAINED_PATHS = frozenset({
-    "/cart", "/checkout-form", "/login", "/mi-cuenta", "/profile",
-    "/thank-you",
-})
+LEGACY_COMMERCE_REDIRECTS = {
+    "/cart": "/cart",
+    "/checkout-form": "/checkout",
+    "/login": "/login",
+    "/mi-cuenta": "/mi-cuenta",
+    "/profile": "/mi-cuenta",
+    "/thank-you": "/thank-you",
+}
 
 
 def parse_boolean_env(name, *, default=False):
@@ -201,6 +204,17 @@ talisman_csp = {
     "img-src": ["'self'", "https://res.cloudinary.com"],
 }
 force_https = should_force_https()
+
+
+@app.after_request
+def protect_legacy_commerce_redirect_referrer(response):
+    if (request.endpoint == "serve_spa" and request.method in {"GET", "HEAD"}
+            and _normalized_public_path(request.path) in LEGACY_COMMERCE_REDIRECTS
+            and response.status_code == 302):
+        response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
 Talisman(app, content_security_policy=talisman_csp, force_https=force_https)
 
 
@@ -348,6 +362,8 @@ def handle_legacy_public_urls():
 
     if request.method in {"GET", "HEAD"} and request.endpoint == "serve_spa":
         normalized_path = _normalized_public_path(request.path)
+        if normalized_path in LEGACY_COMMERCE_REDIRECTS:
+            return redirect_legacy_commerce(normalized_path)
         if normalized_path == "/reset-password":
             response = redirect_to_storefront("/reset-password", code=302)
             response.headers["Cache-Control"] = "no-store"
@@ -364,6 +380,72 @@ def redirect_to_storefront(path, *, code=301):
     if query:
         destination = f"{destination}?{query}"
     return redirect(destination, code=code)
+
+
+def _validated_commerce_frontend_origin():
+    configured = str(current_app.config.get("FRONTEND_URL") or "").strip()
+    try:
+        parsed = urlsplit(configured)
+        if (parsed.username or parsed.password or parsed.path not in {"", "/"}
+                or parsed.query or parsed.fragment or not parsed.hostname):
+            return None
+        if current_app.config["APP_ENV"] == PRODUCTION_APP_ENV:
+            if parsed.scheme != "https" or parsed.netloc != "www.metalwolft.com":
+                return None
+        elif not (
+            parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"}
+            or parsed.scheme == "https" and parsed.hostname.endswith(".app.github.dev")
+        ):
+            return None
+        _ = parsed.port
+    except ValueError:
+        return None
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _safe_legacy_next_path(value):
+    if not value or len(value) > 512 or not value.startswith("/") or value.startswith("//"):
+        return None
+    if "\\" in value or any(ord(char) < 32 for char in value):
+        return None
+    parsed = urlsplit(value)
+    if parsed.scheme or parsed.netloc or parsed.fragment:
+        return None
+    path = LEGACY_COMMERCE_REDIRECTS.get(parsed.path, parsed.path)
+    return f"{path}?{parsed.query}" if parsed.query else path
+
+
+def redirect_legacy_commerce(path):
+    frontend_origin = _validated_commerce_frontend_origin()
+    if frontend_origin is None:
+        response = jsonify({"message": "Frontend temporarily unavailable"})
+        response.status_code = 503
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    parameters = []
+    if path == "/login":
+        next_path = _safe_legacy_next_path(request.args.get("next"))
+        if next_path:
+            parameters.append(("next", next_path))
+        if request.args.get("password_changed") == "1":
+            parameters.append(("password_changed", "1"))
+    elif path == "/cart" and request.args.get("step") in {"review", "details", "payment"}:
+        parameters.append(("step", request.args["step"]))
+    elif path == "/thank-you":
+        for key in ("checkout_token", "public_checkout_token", "payment_intent_id"):
+            value = request.args.get(key, "")
+            if value and len(value) <= 128 and re.fullmatch(r"[A-Za-z0-9_-]+", value):
+                parameters.append((key, value))
+
+    destination = f"{frontend_origin}{LEGACY_COMMERCE_REDIRECTS[path]}"
+    if parameters:
+        destination = f"{destination}?{urlencode(parameters)}"
+    response = redirect(destination, code=302)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
 
 
 def redirect_verified_product(path):
@@ -466,10 +548,7 @@ def classify_legacy_spa_route():
         return None
 
     normalized_path = _normalized_public_path(request.path)
-    if (
-        normalized_path in LEGACY_SPA_RETAINED_PATHS
-        or _legacy_spa_asset_exists(request.path)
-    ):
+    if _legacy_spa_asset_exists(request.path):
         return None
 
     response = jsonify({"message": "Not found"})
