@@ -328,7 +328,7 @@ class PublicProductRouteStatusTest(unittest.TestCase):
         self.assertIn("content-type", allowed_headers)
         self.assertIn("idempotency-key", allowed_headers)
 
-    def test_confirmed_static_routes_redirect_and_transactional_routes_keep_shell(self):
+    def test_confirmed_static_and_commerce_routes_redirect_without_serving_shell(self):
         redirects = {
             "/": "/",
             "/contact": "/contact",
@@ -336,7 +336,7 @@ class PublicProductRouteStatusTest(unittest.TestCase):
             "/cookies-esenciales": "/politica-cookies",
             "/informacion-recogida": "/politica-privacidad",
         }
-        with patch.dict(APP_MODULE.app.config, {"APP_ENV": "production"}), patch.object(
+        with patch.dict(APP_MODULE.app.config, {"APP_ENV": "production", "FRONTEND_URL": "https://www.metalwolft.com"}), patch.object(
             APP_MODULE,
             "resolve_publicly_accessible_product_by_slugs",
             side_effect=RuntimeError("catalog unavailable"),
@@ -346,7 +346,10 @@ class PublicProductRouteStatusTest(unittest.TestCase):
             side_effect=self._shell_response,
         ) as send_shell:
             responses = {path: self.client.get(path) for path in redirects}
-            retained = [self.client.get(path) for path in APP_MODULE.LEGACY_SPA_RETAINED_PATHS]
+            commerce = {
+                path: self.client.get(path)
+                for path in APP_MODULE.LEGACY_COMMERCE_REDIRECTS
+            }
 
         for path, destination in redirects.items():
             self.assertEqual(responses[path].status_code, 301)
@@ -354,9 +357,14 @@ class PublicProductRouteStatusTest(unittest.TestCase):
                 responses[path].headers["Location"],
                 f"https://www.metalwolft.com{destination}",
             )
-        self.assertTrue(all(response.status_code == 200 for response in retained))
+        for path, response in commerce.items():
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(
+                response.headers["Location"],
+                f"https://www.metalwolft.com{APP_MODULE.LEGACY_COMMERCE_REDIRECTS[path]}",
+            )
         resolve_product.assert_not_called()
-        self.assertEqual(send_shell.call_count, len(retained))
+        send_shell.assert_not_called()
 
     def test_root_redirects_to_admin_only_in_development(self):
         for method in ("get", "head"):
@@ -374,14 +382,15 @@ class PublicProductRouteStatusTest(unittest.TestCase):
                 self.assertEqual(response.status_code, 301)
                 self.assertEqual(response.headers["Location"], "https://www.metalwolft.com/")
 
-    def test_legacy_shell_is_retained_for_account_cart_and_transactional_paths(self):
+    def test_legacy_commerce_destinations_exist_in_next(self):
         self.assertEqual(
-            APP_MODULE.LEGACY_SPA_RETAINED_PATHS,
-            {
-                "/cart", "/checkout-form", "/login", "/mi-cuenta",
-                "/profile", "/thank-you",
-            },
+            APP_MODULE.LEGACY_COMMERCE_REDIRECTS,
+            {"/cart": "/cart", "/checkout-form": "/checkout", "/login": "/login",
+             "/mi-cuenta": "/mi-cuenta", "/profile": "/mi-cuenta", "/thank-you": "/thank-you"},
         )
+        next_app = ROOT_DIR / "apps" / "web-next" / "app"
+        for destination in APP_MODULE.LEGACY_COMMERCE_REDIRECTS.values():
+            self.assertTrue((next_app / destination.strip("/") / "page.tsx").is_file())
 
     def test_static_redirect_destinations_exist_in_next(self):
         next_app = ROOT_DIR / "apps" / "web-next" / "app"
@@ -425,26 +434,40 @@ class PublicProductRouteStatusTest(unittest.TestCase):
         )
         resolve_product.assert_not_called()
 
-    def test_account_cart_and_recovery_queries_stay_on_legacy_origin(self):
-        paths = (
-            "/login?next=%2Fcheckout",
-            "/cart?step=payment",
-            "/mi-cuenta",
-            "/profile",
-            "/checkout-form",
-            "/thank-you?checkout_token=opaque",
-        )
-        with patch.object(
+    def test_commerce_redirect_preserves_only_safe_recovery_parameters(self):
+        paths = {
+            "/login?next=%2Fcheckout-form": "/login?next=%2Fcheckout",
+            "/cart?step=payment&destination=https://evil.example": "/cart?step=payment",
+            "/thank-you?checkout_token=opaque&payment_intent_id=pi_123&payment_intent_client_secret=private":
+                "/thank-you?checkout_token=opaque&payment_intent_id=pi_123",
+            "/thank-you?public_checkout_token=paypal_123&checkout_token=bad%2Fvalue":
+                "/thank-you?public_checkout_token=paypal_123",
+            "/profile": "/mi-cuenta",
+        }
+        with patch.dict(APP_MODULE.app.config, {"APP_ENV": "production", "FRONTEND_URL": "https://www.metalwolft.com"}), patch.object(
             APP_MODULE,
             "send_from_directory",
             side_effect=self._shell_response,
         ) as send_shell:
-            for path in paths:
+            for path, destination in paths.items():
                 with self.subTest(path=path):
                     response = self.client.get(path)
-                    self.assertEqual(response.status_code, 200)
-                    self.assertNotIn("Location", response.headers)
-        self.assertEqual(send_shell.call_count, len(paths))
+                    self.assertEqual(response.status_code, 302)
+                    self.assertEqual(response.headers["Location"], f"https://www.metalwolft.com{destination}")
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
+            self.assertEqual(self.client.get("/login?next=%2F%2Fevil.example").headers["Location"],
+                             "https://www.metalwolft.com/login")
+            self.assertEqual(self.client.head("/thank-you?checkout_token=opaque").headers["Location"],
+                             "https://www.metalwolft.com/thank-you?checkout_token=opaque")
+            self.assertNotEqual(self.client.post("/thank-you?checkout_token=opaque").status_code, 302)
+        send_shell.assert_not_called()
+
+    def test_commerce_redirect_rejects_untrusted_configured_destination(self):
+        with patch.dict(APP_MODULE.app.config, {"APP_ENV": "production", "FRONTEND_URL": "https://www.metalwolft.com.evil.example"}):
+            response = self.client.get("/thank-you?checkout_token=opaque")
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("Location", response.headers)
 
     def test_reset_password_redirect_preserves_all_parameters_without_caching(self):
         path = "/reset-password?token=opaque%2Bvalue&source=email&next=%2Flogin"
