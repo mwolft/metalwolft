@@ -1,6 +1,7 @@
 import importlib
 import importlib.util
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -294,7 +295,7 @@ class PublicProductRouteStatusTest(unittest.TestCase):
         ), patch.object(
             APP_MODULE,
             "_legacy_spa_asset_exists",
-            side_effect=lambda path: path == "/assets/application.js",
+            side_effect=lambda path: path.lstrip("/") == "assets/application.js",
         ):
             api_response = self.client.get("/api/not-a-real-endpoint")
             admin_response = self.client.get("/admin/not-a-real-endpoint")
@@ -391,6 +392,47 @@ class PublicProductRouteStatusTest(unittest.TestCase):
         next_app = ROOT_DIR / "apps" / "web-next" / "app"
         for destination in APP_MODULE.LEGACY_COMMERCE_REDIRECTS.values():
             self.assertTrue((next_app / destination.strip("/") / "page.tsx").is_file())
+
+    def test_build_present_serves_legacy_file_but_not_removed_debug_route(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            (build / "legacy.abcdef12.js").write_text("legacy asset", encoding="utf-8")
+            (build / "index.html").write_text("legacy shell", encoding="utf-8")
+            with patch.object(APP_MODULE, "static_file_dir", str(build)):
+                asset = self.client.get("/legacy.abcdef12.js")
+                shell = self.client.get("/index.html")
+                missing = self.client.get("/missing.abcdef12.js")
+                debug = self.client.get("/_debug_build_files")
+                asset_bytes = asset.data
+                shell_status = shell.status_code
+                asset.close()
+                shell.close()
+        self.assertEqual(asset.status_code, 200)
+        self.assertEqual(asset_bytes, b"legacy asset")
+        self.assertIn("immutable", asset.headers["Cache-Control"])
+        self.assertEqual(shell_status, 200)
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(debug.status_code, 404)
+
+    def test_build_absent_preserves_commerce_api_admin_and_admin_static(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            APP_MODULE, "static_file_dir", str(Path(directory) / "absent-build")
+        ), patch.dict(APP_MODULE.app.config, {
+            "APP_ENV": "production", "FRONTEND_URL": "https://www.metalwolft.com"
+        }):
+            missing_asset = self.client.get("/legacy.abcdef12.js")
+            commerce = self.client.get("/thank-you?checkout_token=opaque")
+            api = self.client.get("/api/checkout/status?checkout_token=opaque")
+            admin = self.client.get("/admin/")
+            admin_asset = self.client.get("/static/js/admin_product_discount.js")
+            debug = self.client.get("/_debug_build_files")
+        self.assertEqual(missing_asset.status_code, 404)
+        self.assertEqual(commerce.status_code, 302)
+        self.assertEqual(commerce.headers["Location"], "https://www.metalwolft.com/thank-you?checkout_token=opaque")
+        self.assertEqual(api.status_code, 401)
+        self.assertEqual(admin.status_code, 401)
+        self.assertEqual(admin_asset.status_code, 200)
+        self.assertEqual(debug.status_code, 404)
 
     def test_static_redirect_destinations_exist_in_next(self):
         next_app = ROOT_DIR / "apps" / "web-next" / "app"

@@ -10,7 +10,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from datetime import timedelta
-from flask import Flask, jsonify, send_from_directory, request, current_app, redirect
+from flask import Flask, abort, jsonify, send_from_directory, request, current_app, redirect
 from flask_migrate import Migrate
 from flask_jwt_extended import JWTManager
 from flask_talisman import Talisman
@@ -588,7 +588,6 @@ def prerender_io():
         "/sitemap.xml",
         "/robots.txt",
         "/favicon.ico",
-        "/_debug_build_files",
     ]
 
     if request.path.startswith("/api/") or request.path.startswith("/static/"):
@@ -627,33 +626,18 @@ def handle_invalid_usage(error):
     return jsonify(error.to_dict()), error.status_code
 
 
-# 13) Servir la SPA React
+# 13) Mantener los recursos legacy solo mientras exista el build React.
 @app.route("/", defaults={"path": ""})
 @app.route("/<path:path>")
 def serve_spa(path):
-    full_path = os.path.join(static_file_dir, path)
-    if path and os.path.isfile(full_path):
-        response = send_from_directory(static_file_dir, path)
-        response.headers["Cache-Control"] = get_cache_control_for_path(path)
-        return response
-
-    response = send_from_directory(static_file_dir, "index.html")
-    response.headers["Cache-Control"] = get_cache_control_for_path("index.html")
+    if not path or not _legacy_spa_asset_exists(path):
+        abort(404)
+    response = send_from_directory(static_file_dir, path)
+    response.headers["Cache-Control"] = get_cache_control_for_path(path)
     return response
 
 
-# 14) Debug build files
-@app.route("/_debug_build_files", methods=["GET"])
-def debug_build_files():
-    files = []
-    for root, dirs, filenames in os.walk(static_file_dir):
-        for name in filenames:
-            rel = os.path.relpath(os.path.join(root, name), static_file_dir)
-            files.append(rel)
-    return jsonify(sorted(files))
-
-
-# 15) Endpoints auxiliares
+# 14) Endpoints auxiliares
 @app.route("/sitemap.xml")
 def serve_sitemap():
     return send_from_directory(
