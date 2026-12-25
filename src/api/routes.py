@@ -1540,7 +1540,7 @@ def get_cart_delivery_estimate():
 
 
 @api.route('/create-payment-intent', methods=['POST'])
-@jwt_required()
+@jwt_required(locations=["cookies"])
 def create_payment_intent():
     import stripe, os
     stripe.api_key = os.getenv('STRIPE_SECRET_KEY')
@@ -1710,7 +1710,7 @@ def create_payment_intent():
 
 
 @api.route('/paypal/create-order', methods=['POST'])
-@jwt_required()
+@jwt_required(locations=["cookies"])
 def create_paypal_order():
     current_user = get_jwt_identity()
     data = request.get_json() or {}
@@ -2509,7 +2509,7 @@ def design_request_checkout_quote(design_request_id):
 
 
 @api.route('/design-requests/<int:design_request_id>/stripe/payment-intent', methods=['POST'])
-@jwt_required()
+@jwt_required(locations=["cookies"])
 def create_design_stripe_payment_intent(design_request_id):
     import stripe
 
@@ -2594,7 +2594,7 @@ def create_design_stripe_payment_intent(design_request_id):
 
 
 @api.route('/design-requests/<int:design_request_id>/paypal/create-order', methods=['POST'])
-@jwt_required()
+@jwt_required(locations=["cookies"])
 def create_design_paypal_order(design_request_id):
     current_user = get_jwt_identity()
     data = request.get_json(silent=True) or {}
