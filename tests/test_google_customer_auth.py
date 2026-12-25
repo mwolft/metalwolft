@@ -15,10 +15,13 @@ from flask_jwt_extended import JWTManager, create_access_token
 from api.models import db, Users, ExternalIdentity, Orders
 from api.routes import api
 from api.google_identity import GoogleIdentityError, verify_google_identity
+from api.customer_cookie_auth import configure_customer_cookie_auth
 from api.password_recovery_endpoints import auth_bp
 
 
 class GoogleCustomerAuthTest(unittest.TestCase):
+    ORIGIN = "https://www.metalwolft.com"
+
     def setUp(self):
         self.app = Flask(__name__)
         self.app.config.update(
@@ -26,7 +29,9 @@ class GoogleCustomerAuthTest(unittest.TestCase):
             JWT_SECRET_KEY="test-only-secret",
             SQLALCHEMY_DATABASE_URI="sqlite:///:memory:",
             SQLALCHEMY_TRACK_MODIFICATIONS=False,
+            APP_ENV="test",
         )
+        configure_customer_cookie_auth(self.app, "test")
         JWTManager(self.app)
         db.init_app(self.app)
         self.app.register_blueprint(api, url_prefix="/api")
@@ -34,6 +39,7 @@ class GoogleCustomerAuthTest(unittest.TestCase):
         with self.app.app_context():
             db.create_all()
         self.client = self.app.test_client()
+        self.client.environ_base["HTTP_ORIGIN"] = self.ORIGIN
         self.verifier = patch("api.routes.verify_google_identity")
         self.verify = self.verifier.start()
         self.verify.return_value = {"sub": "google-sub-1", "email": "new@example.test"}
@@ -58,19 +64,19 @@ class GoogleCustomerAuthTest(unittest.TestCase):
         self.assertIn("Bienvenido a MetalWolft", mail["body"])
         self.assertIn("Bienvenido a MetalWolft", mail["html"])
         user_id = response.json["results"]["id"]
-        token = response.json["access_token"]
+        self.assertNotIn("access_token", response.json)
+        self.assertTrue(any("__Host-mw_access=" in value for value in response.headers.getlist("Set-Cookie")))
         with self.app.app_context():
             user = db.session.get(Users, user_id)
             self.assertIsNone(user.password)
             self.assertFalse(user.is_admin)
             self.assertEqual(ExternalIdentity.query.filter_by(user_id=user_id).one().provider_subject, "google-sub-1")
         self.assertEqual(self.client.post("/api/login", json={"email": "new@example.test", "password": "wrong"}).status_code, 401)
-        orders = self.client.get("/api/customer/orders", headers={"Authorization": f"Bearer {token}"})
+        orders = self.client.get("/api/customer/orders")
         self.assertEqual(orders.status_code, 200)
         self.assertEqual(orders.json["orders"], [])
-        checkout = self.client.post(
-            "/api/checkout/quote", json={}, headers={"Authorization": f"Bearer {token}"}
-        )
+        csrf = self.client.get("/api/auth/session").json["csrf_token"]
+        checkout = self.client.post("/api/checkout/quote", json={}, headers={"X-CSRF-TOKEN": csrf})
         self.assertIn(checkout.status_code, (200, 400))
 
     def test_repeat_login_preserves_user_and_orders(self):
@@ -108,9 +114,10 @@ class GoogleCustomerAuthTest(unittest.TestCase):
             user_id = user.id
         login = self.client.post("/api/login", json={"email": "new@example.test", "password": "existing-password"})
         self.assertEqual(login.status_code, 200)
+        csrf = self.client.get("/api/auth/session").json["csrf_token"]
         link = self.client.post(
             "/api/auth/google/link", json={"credential": "mock", "password": "existing-password"},
-            headers={"Authorization": f"Bearer {login.json['access_token']}"},
+            headers={"X-CSRF-TOKEN": csrf},
         )
         self.assertEqual(link.status_code, 200)
         google_login = self.client.post("/api/auth/google", json={"credential": "mock"})
@@ -131,7 +138,8 @@ class GoogleCustomerAuthTest(unittest.TestCase):
                 with self.assertLogs(self.app.logger, level="WARNING") as logs:
                     response = self.client.post("/api/auth/google", json={"credential": "mock"})
                 self.assertEqual(response.status_code, 200)
-                self.assertTrue(response.json["access_token"])
+                self.assertNotIn("access_token", response.json)
+                self.assertTrue(any("__Host-mw_access=" in value for value in response.headers.getlist("Set-Cookie")))
                 self.send_email.assert_called_once()
                 self.assertNotIn("sensitive SMTP detail", " ".join(logs.output))
                 with self.app.app_context():
@@ -147,9 +155,10 @@ class GoogleCustomerAuthTest(unittest.TestCase):
             import bcrypt
             other.password = bcrypt.hashpw(b"other-password", bcrypt.gensalt()).decode()
             db.session.commit()
+        csrf = self.client.get("/api/auth/session").json["csrf_token"]
         response = self.client.post(
             "/api/auth/google/link", json={"credential": "mock", "password": "other-password"},
-            headers={"Authorization": f"Bearer {second.json['access_token']}"},
+            headers={"X-CSRF-TOKEN": csrf},
         )
         self.assertEqual(response.status_code, 409)
         self.assertNotEqual(first.json["results"]["id"], second.json["results"]["id"])
@@ -162,9 +171,10 @@ class GoogleCustomerAuthTest(unittest.TestCase):
             db.session.commit()
         login = self.client.post("/api/login", json={"email": "new@example.test", "password": "current-password"})
         self.assertEqual(self.client.post("/api/auth/google/link", json={"credential": "mock"}).status_code, 401)
+        csrf = self.client.get("/api/auth/session").json["csrf_token"]
         wrong = self.client.post(
             "/api/auth/google/link", json={"credential": "mock", "password": "wrong"},
-            headers={"Authorization": f"Bearer {login.json['access_token']}"},
+            headers={"X-CSRF-TOKEN": csrf},
         )
         self.assertEqual(wrong.status_code, 403)
         with self.app.app_context():

@@ -12,6 +12,7 @@ from api.credential_security import (
     register_credential_revocation,
     replace_password_if_version,
 )
+from api.customer_cookie_auth import configure_customer_cookie_auth
 from api.jwt_utils import create_user_access_token
 from api.models import ExternalIdentity, Users, db
 from api.password_recovery_endpoints import auth_bp
@@ -27,7 +28,9 @@ class CredentialSecurityTest(unittest.TestCase):
             SQLALCHEMY_DATABASE_URI="sqlite:///:memory:",
             SQLALCHEMY_TRACK_MODIFICATIONS=False,
             FRONTEND_URL="http://localhost:3002",
+            APP_ENV="test",
         )
+        configure_customer_cookie_auth(self.app, "test")
         jwt_manager = JWTManager(self.app)
         db.init_app(self.app)
         register_credential_revocation(jwt_manager)
@@ -74,9 +77,11 @@ class CredentialSecurityTest(unittest.TestCase):
     def test_new_login_and_google_style_token_use_current_version(self):
         self.assertEqual(self._change().status_code, 200)
         self.assertEqual(self.client.post("/api/login", json={"email": "customer@example.test", "password": "old-password"}).status_code, 401)
-        login = self.client.post("/api/login", json={"email": "customer@example.test", "password": "new-password"})
+        cookie_client = self.app.test_client()
+        login = cookie_client.post("/api/login", json={"email": "customer@example.test", "password": "new-password"}, headers={"Origin": "https://www.metalwolft.com"})
         self.assertEqual(login.status_code, 200)
-        self.assertEqual(self.client.get("/api/me", headers=self._auth(login.json["access_token"])).status_code, 200)
+        self.assertNotIn("access_token", login.json)
+        self.assertEqual(cookie_client.get("/api/me").status_code, 200)
 
     def test_cart_and_checkout_require_current_credential_version(self):
         self.assertEqual(self.client.get("/api/cart", headers=self._auth()).status_code, 200)
@@ -85,8 +90,10 @@ class CredentialSecurityTest(unittest.TestCase):
         self.assertEqual(self._change().status_code, 200)
         self.assertEqual(self.client.get("/api/cart", headers=self._auth()).status_code, 401)
         self.assertEqual(self.client.post("/api/checkout/quote", json={}, headers=self._auth()).status_code, 401)
-        login = self.client.post("/api/login", json={"email": "customer@example.test", "password": "new-password"})
-        self.assertEqual(self.client.get("/api/cart", headers=self._auth(login.json["access_token"])).status_code, 200)
+        cookie_client = self.app.test_client()
+        login = cookie_client.post("/api/login", json={"email": "customer@example.test", "password": "new-password"}, headers={"Origin": "https://www.metalwolft.com"})
+        self.assertNotIn("access_token", login.json)
+        self.assertEqual(cookie_client.get("/api/cart").status_code, 200)
 
     def test_successful_current_password_does_not_consume_failure_allowance(self):
         for _ in range(4):
@@ -105,9 +112,11 @@ class CredentialSecurityTest(unittest.TestCase):
         with patch("api.routes.verify_google_identity", return_value={
             "sub": "linked-google-test", "email": "customer@example.test"
         }):
-            response = self.client.post("/api/auth/google", json={"credential": "mock"})
+            cookie_client = self.app.test_client()
+            response = cookie_client.post("/api/auth/google", json={"credential": "mock"}, headers={"Origin": "https://www.metalwolft.com"})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.client.get("/api/me", headers=self._auth(response.json["access_token"])).status_code, 200)
+        self.assertNotIn("access_token", response.json)
+        self.assertEqual(cookie_client.get("/api/me").status_code, 200)
         self.assertEqual(self.client.get("/api/me", headers=self._auth()).status_code, 401)
 
     def test_wrong_current_password_and_length_validation(self):
