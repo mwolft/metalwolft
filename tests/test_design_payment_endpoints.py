@@ -25,8 +25,9 @@ HAS_DEPS = all(has_package(package) for package in ("flask", "flask_jwt_extended
 
 if HAS_DEPS:
     from flask import Flask
-    from flask_jwt_extended import JWTManager, create_access_token
+    from flask_jwt_extended import JWTManager, create_access_token, decode_token
 
+    from api.customer_cookie_auth import configure_customer_cookie_auth
     from api.models import (
         Categories,
         CheckoutSessions,
@@ -83,7 +84,9 @@ class DesignPaymentEndpointTest(unittest.TestCase):
             SQLALCHEMY_DATABASE_URI="sqlite:///:memory:",
             SQLALCHEMY_TRACK_MODIFICATIONS=False,
             MAIL_USERNAME="no-reply@example.test",
+            APP_ENV="test",
         )
+        configure_customer_cookie_auth(self.app, "test")
         JWTManager(self.app)
         db.init_app(self.app)
         self.app.register_blueprint(api, url_prefix="/api")
@@ -120,7 +123,19 @@ class DesignPaymentEndpointTest(unittest.TestCase):
     def headers(self, user_id):
         with self.app.app_context():
             token = create_access_token(identity=str(user_id), additional_claims={"email": "owner@example.test", "is_admin": False})
-        return {"Authorization": f"Bearer {token}"}
+            csrf = decode_token(token)["csrf"]
+        self.client.set_cookie("__Host-mw_access", token, secure=True)
+        return {"Origin": "https://www.metalwolft.com", "X-CSRF-TOKEN": csrf}
+
+    def test_existing_design_confirmation_remains_available_with_bearer(self):
+        with self.app.app_context():
+            token = create_access_token(identity=str(self.user_id))
+        response = self.app.test_client().get(
+            f"/api/design-requests/{self.request_id}/confirmation",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["id"], self.request_id)
 
     @staticmethod
     def customer_data():

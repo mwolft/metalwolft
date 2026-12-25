@@ -245,6 +245,84 @@ class CustomerCookieAuthTest(unittest.TestCase):
         self.assertIn("access_token", response.json)
         self.assertFalse(any("__Host-mw_access=" in value for value in response.headers.getlist("Set-Cookie")))
 
+    def test_new_payment_routes_reject_bearer_only_without_provider_calls(self):
+        routes = (
+            "/api/create-payment-intent",
+            "/api/paypal/create-order",
+            "/api/design-requests/1/stripe/payment-intent",
+            "/api/design-requests/1/paypal/create-order",
+        )
+        with patch("api.routes._paypal_request") as paypal_request:
+            for path in routes:
+                with self.subTest(path=path):
+                    response = self.client.post(
+                        path, json={}, headers={"Origin": ORIGIN, "Authorization": f"Bearer {self.ana_token}"}
+                    )
+                    self.assertEqual(response.status_code, 401)
+            paypal_request.assert_not_called()
+
+    def test_new_payment_cookie_requires_csrf_and_origin(self):
+        csrf = self.exchange().json["csrf_token"]
+        path = "/api/create-payment-intent"
+        self.assertEqual(self.client.post(path, json={}, headers={"Origin": ORIGIN}).status_code, 401)
+        self.assertEqual(self.client.post(path, json={}, headers={"Origin": ORIGIN, "X-CSRF-TOKEN": "wrong"}).status_code, 401)
+        self.assertEqual(self.client.post(path, json={}, headers={"X-CSRF-TOKEN": csrf}).status_code, 403)
+        self.assertEqual(self.client.post(path, json={}, headers={"Origin": ORIGIN, "X-CSRF-TOKEN": csrf}).status_code, 400)
+        with patch("api.routes._extract_customer_snapshot", return_value={}), patch(
+            "api.routes._build_checkout_quote_from_request", return_value={"lines": []}
+        ), patch("api.routes._paypal_request") as provider:
+            response = self.client.post(
+                "/api/paypal/create-order", json={}, headers={"Origin": ORIGIN, "X-CSRF-TOKEN": csrf}
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json["error"], "Cart is empty")
+        provider.assert_not_called()
+
+    def test_bearer_can_recover_previously_initiated_checkout(self):
+        if self.app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql:"):
+            self.skipTest("Synthetic payment sessions are created in the isolated SQLite fixture.")
+        headers = {"Origin": ORIGIN, "Authorization": f"Bearer {self.ana_token}"}
+        status = self.client.get("/api/checkout/status?checkout_token=checkout-ana-paypal", headers=headers)
+        self.assertEqual(status.json["state"], "processing")
+        self.assertEqual(
+            self.client.post("/api/orders", json={"payment_intent_id": "pi_missing"}, headers=headers).status_code,
+            409,
+        )
+        with patch("stripe.PaymentIntent.retrieve", return_value={"id": "pi_ana_test", "status": "succeeded"}):
+            self.assertEqual(
+                self.client.post("/api/orders", json={"payment_intent_id": "pi_ana_test"}, headers=headers).status_code,
+                409,
+            )
+        with self.app.app_context():
+            session = CheckoutSessions.query.filter_by(public_checkout_token="checkout-ana-paypal").one()
+            session.provider_order_id = "PAYPAL-EXISTING"
+            db.session.commit()
+        with patch("api.routes._paypal_request", return_value={"id": "PAYPAL-EXISTING", "status": "COMPLETED"}) as provider:
+            captured = self.client.post(
+                "/api/paypal/capture-order",
+                json={"checkout_token": "checkout-ana-paypal", "provider_order_id": "PAYPAL-EXISTING"},
+                headers=headers,
+            )
+        self.assertEqual(captured.status_code, 200)
+        self.assertEqual(provider.call_count, 1)
+        self.assertEqual(
+            self.client.post(
+                "/api/paypal/capture-order",
+                json={"checkout_token": "checkout-ana-paypal", "provider_order_id": "WRONG"},
+                headers=headers,
+            ).status_code,
+            409,
+        )
+        other_headers = {"Origin": ORIGIN, "Authorization": f"Bearer {self.bea_token}"}
+        self.assertEqual(
+            self.client.post("/api/orders", json={"payment_intent_id": "pi_ana_test"}, headers=other_headers).status_code,
+            409,
+        )
+        self.assertEqual(
+            self.client.post("/api/paypal/capture-order", json={"checkout_token": "checkout-ana-paypal"}, headers=other_headers).status_code,
+            404,
+        )
+
     def test_customer_cookie_cannot_read_other_customer_payment_or_admin_api(self):
         if self.app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql:"):
             self.skipTest("Payment session ownership is exercised against the isolated SQLite schema.")
