@@ -568,17 +568,19 @@ class ConfirmedPaymentSnapshotRegressionTest(unittest.TestCase):
         self.assertNotIn("ensure_product_available_for_sale", finalizer)
         self.assertNotIn("build_checkout_quote", finalizer)
 
-    def test_legacy_checkout_exposes_legal_name_in_form_and_payload(self):
-        source = (ROOT_DIR / "src/front/js/component/CheckoutForm.jsx").read_text(encoding="utf-8")
+    def test_active_checkout_exposes_legal_name_and_sends_it_to_both_providers(self):
+        root = ROOT_DIR / "apps/web-next"
+        details = (root / "components/cart/CartDetailsStep.tsx").read_text(encoding="utf-8")
+        stripe = (root / "components/cart/StripePaymentForm.tsx").read_text(encoding="utf-8")
+        paypal = (root / "components/cart/PayPalPaymentForm.tsx").read_text(encoding="utf-8")
+        customer = (root / "lib/checkout-details.ts").read_text(encoding="utf-8")
 
-        self.assertIn('"legal_name"', source)
-        self.assertIn('Nombre fiscal / Razón social', source)
-        self.assertIn('name="legal_name"', source)
-        self.assertIn('value={formData.legal_name}', source)
-        self.assertIn('customer_data: formData', source)
-        self.assertIn('customerData={formData}', source)
-        self.assertIn('buildLegalName(', source)
-        self.assertIn('hasUserEditedLegalNameRef', source)
+        self.assertIn('name="legal_name"', details)
+        self.assertIn('value={details.legal_name}', details)
+        self.assertIn('dirtyDetailFieldsRef.current.add("legal_name")', details)
+        self.assertIn('customer_data: buildCustomerData(customerDetails)', stripe)
+        self.assertIn('customer_data: buildCustomerData(customerDetails)', paypal)
+        self.assertIn('legal_name:', customer)
 
 
 if __name__ == "__main__":

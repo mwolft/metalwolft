@@ -196,12 +196,17 @@ class CredentialMigrationTest(unittest.TestCase):
         self.assertIn('op.add_column(', source)
         self.assertIn('server_default="0"', source)
 
-    def test_legacy_account_page_no_longer_submits_password(self):
-        page = Path(__file__).resolve().parents[1] / "src/front/js/pages/AccountPage.jsx"
-        source = page.read_text(encoding="utf-8")
-        self.assertNotIn("setProfile({ ...profile, password:", source)
-        self.assertNotIn("editPassword", source)
-        self.assertIn("https://www.metalwolft.com/forgot-password", source)
+    def test_account_profile_update_excludes_password_and_uses_separate_security_flow(self):
+        root = Path(__file__).resolve().parents[1] / "apps/web-next"
+        profile = (root / "lib/customer-profile.ts").read_text(encoding="utf-8")
+        update = profile[profile.index("export function buildCustomerProfileUpdate("):]
+        security = (root / "components/account/AccountSecurity.tsx").read_text(encoding="utf-8")
+        account = (root / "components/account/AccountOverview.tsx").read_text(encoding="utf-8")
+        self.assertNotIn("password", update)
+        self.assertIn("buildCustomerProfileUpdate(draft)", account)
+        self.assertIn("<AccountSecurity hasPassword={profile.has_password} />", account)
+        self.assertIn("CHANGE_PASSWORD_PATH", security)
+        self.assertIn('href="/forgot-password"', security)
 
 
 if __name__ == "__main__":
