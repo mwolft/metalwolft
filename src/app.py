@@ -40,10 +40,6 @@ from legacy_public_routes import (
 
 
 # 1) Entorno y paths
-static_file_dir = os.path.abspath(
-    os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "build")
-)
-hashed_asset_segment_pattern = re.compile(r"^[0-9a-f]{8,}$", re.IGNORECASE)
 BOOLEAN_TRUE_VALUES = {"1", "true", "t", "yes", "on"}
 BOOLEAN_FALSE_VALUES = {"0", "false", "f", "no", "off"}
 LOCAL_SQLITE_DATABASE_URI = "sqlite:////tmp/test.db"
@@ -147,30 +143,6 @@ def should_force_https():
 
     is_local_or_dev = env != PRODUCTION_APP_ENV
     return not is_local_or_dev
-
-
-def is_hashed_asset_path(path):
-    filename = os.path.basename(path)
-    if not filename or filename == "index.html":
-        return False
-
-    stem, _ = os.path.splitext(filename)
-    segments = re.split(r"[._-]", stem)
-    return any(
-        hashed_asset_segment_pattern.fullmatch(segment)
-        for segment in segments
-        if segment
-    )
-
-
-def get_cache_control_for_path(path):
-    if not path or path == "index.html":
-        return "no-cache, max-age=0, must-revalidate"
-
-    if is_hashed_asset_path(path):
-        return "public, max-age=31536000, immutable"
-
-    return "no-cache, max-age=0, must-revalidate"
 
 
 # 2) Sesion requests con reintentos (para Prerender)
@@ -474,21 +446,6 @@ def _normalized_public_path(path):
     return f"/{normalized}" if normalized else "/"
 
 
-def _legacy_spa_asset_exists(path):
-    relative_path = path.lstrip("/")
-    if not relative_path:
-        return False
-
-    candidate = os.path.abspath(os.path.join(static_file_dir, relative_path))
-    try:
-        is_inside_build = (
-            os.path.commonpath((static_file_dir, candidate)) == static_file_dir
-        )
-    except ValueError:
-        return False
-    return is_inside_build and os.path.isfile(candidate)
-
-
 @app.before_request
 def classify_public_product_route():
     if request.method not in {"GET", "HEAD"} or request.endpoint != "serve_spa":
@@ -545,10 +502,6 @@ def classify_public_product_route():
 @app.before_request
 def classify_legacy_spa_route():
     if request.method not in {"GET", "HEAD"} or request.endpoint != "serve_spa":
-        return None
-
-    normalized_path = _normalized_public_path(request.path)
-    if _legacy_spa_asset_exists(request.path):
         return None
 
     response = jsonify({"message": "Not found"})
@@ -626,15 +579,11 @@ def handle_invalid_usage(error):
     return jsonify(error.to_dict()), error.status_code
 
 
-# 13) Mantener los recursos legacy solo mientras exista el build React.
+# 13) Conservar el endpoint para redirecciones y clasificacion de fichas publicas.
 @app.route("/", defaults={"path": ""})
 @app.route("/<path:path>")
 def serve_spa(path):
-    if not path or not _legacy_spa_asset_exists(path):
-        abort(404)
-    response = send_from_directory(static_file_dir, path)
-    response.headers["Cache-Control"] = get_cache_control_for_path(path)
-    return response
+    abort(404)
 
 
 # 14) Endpoints auxiliares

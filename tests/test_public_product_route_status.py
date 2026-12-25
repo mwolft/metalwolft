@@ -1,7 +1,6 @@
 import importlib
 import importlib.util
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -292,10 +291,6 @@ class PublicProductRouteStatusTest(unittest.TestCase):
             APP_MODULE,
             "send_from_directory",
             side_effect=self._shell_response,
-        ), patch.object(
-            APP_MODULE,
-            "_legacy_spa_asset_exists",
-            side_effect=lambda path: path.lstrip("/") == "assets/application.js",
         ):
             api_response = self.client.get("/api/not-a-real-endpoint")
             admin_response = self.client.get("/admin/not-a-real-endpoint")
@@ -307,7 +302,7 @@ class PublicProductRouteStatusTest(unittest.TestCase):
 
         for response in (api_response, admin_response, static_response):
             self.assertNotEqual(response.status_code, 503)
-        self.assertEqual(asset_response.status_code, 200)
+        self.assertEqual(asset_response.status_code, 404)
         self.assertEqual(options_response.status_code, 200)
         resolve_product.assert_not_called()
 
@@ -393,31 +388,13 @@ class PublicProductRouteStatusTest(unittest.TestCase):
         for destination in APP_MODULE.LEGACY_COMMERCE_REDIRECTS.values():
             self.assertTrue((next_app / destination.strip("/") / "page.tsx").is_file())
 
-    def test_build_present_serves_legacy_file_but_not_removed_debug_route(self):
-        with tempfile.TemporaryDirectory() as directory:
-            build = Path(directory)
-            (build / "legacy.abcdef12.js").write_text("legacy asset", encoding="utf-8")
-            (build / "index.html").write_text("legacy shell", encoding="utf-8")
-            with patch.object(APP_MODULE, "static_file_dir", str(build)):
-                asset = self.client.get("/legacy.abcdef12.js")
-                shell = self.client.get("/index.html")
-                missing = self.client.get("/missing.abcdef12.js")
-                debug = self.client.get("/_debug_build_files")
-                asset_bytes = asset.data
-                shell_status = shell.status_code
-                asset.close()
-                shell.close()
-        self.assertEqual(asset.status_code, 200)
-        self.assertEqual(asset_bytes, b"legacy asset")
-        self.assertIn("immutable", asset.headers["Cache-Control"])
-        self.assertEqual(shell_status, 200)
-        self.assertEqual(missing.status_code, 404)
-        self.assertEqual(debug.status_code, 404)
+    def test_legacy_react_assets_are_not_served(self):
+        for path in ("/legacy.abcdef12.js", "/index.html", "/missing.abcdef12.js", "/_debug_build_files"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 404)
 
-    def test_build_absent_preserves_commerce_api_admin_and_admin_static(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(
-            APP_MODULE, "static_file_dir", str(Path(directory) / "absent-build")
-        ), patch.dict(APP_MODULE.app.config, {
+    def test_legacy_assets_absent_preserves_commerce_api_admin_and_admin_static(self):
+        with patch.dict(APP_MODULE.app.config, {
             "APP_ENV": "production", "FRONTEND_URL": "https://www.metalwolft.com"
         }):
             missing_asset = self.client.get("/legacy.abcdef12.js")
