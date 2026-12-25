@@ -3046,11 +3046,10 @@ def login():
         expires_delta=timedelta(hours=24)
     )
 
-    response = jsonify({
-        "results": user.serialize(),
-        "message": "Bienvenido",
-        "access_token": access_token
-    })
+    payload = {"results": user.serialize(), "message": "Bienvenido"}
+    if user.is_admin:
+        payload["access_token"] = access_token
+    response = jsonify(payload)
     maybe_set_login_cookie(response, user, access_token)
     return response, 200
 
@@ -3161,7 +3160,6 @@ def google_login():
     access_token = create_user_access_token(user, expires_delta=timedelta(hours=24))
     response = jsonify({
         "results": user.serialize(),
-        "access_token": access_token,
     })
     maybe_set_login_cookie(response, user, access_token)
     return response, 200
@@ -3323,8 +3321,7 @@ def signup():
     access_token = create_user_access_token(user)
     response = jsonify({
         "results": user.serialize(),
-        "message": "Usuario registrado",
-        "access_token": access_token
+        "message": "Usuario registrado"
     })
     response.headers.add("Access-Control-Allow-Origin", "*")
     maybe_set_login_cookie(response, user, access_token)

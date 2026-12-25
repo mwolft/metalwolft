@@ -3,6 +3,7 @@ import sys
 import unittest
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import bcrypt
@@ -145,7 +146,11 @@ class CustomerCookieAuthTest(unittest.TestCase):
 
     def test_legacy_header_token_without_csrf_can_be_exchanged_without_extension(self):
         legacy_app = Flask("legacy-header-jwt")
-        legacy_app.config.update(JWT_SECRET_KEY=self.app.config["JWT_SECRET_KEY"], JWT_TOKEN_LOCATION=["headers"])
+        legacy_app.config.update(
+            JWT_SECRET_KEY=self.app.config["JWT_SECRET_KEY"],
+            JWT_TOKEN_LOCATION=["headers"],
+            JWT_COOKIE_CSRF_PROTECT=False,
+        )
         JWTManager(legacy_app)
         with legacy_app.app_context():
             old_token = create_access_token(identity=str(self.ana_id), additional_claims={"credential_version": 0})
@@ -183,12 +188,12 @@ class CustomerCookieAuthTest(unittest.TestCase):
         old_client = self.app.test_client()
         legacy = old_client.post("/api/login", json={"email": "ana@example.test", "password": "synthetic-only"})
         self.assertEqual(legacy.status_code, 200)
-        self.assertIn("access_token", legacy.json)
+        self.assertNotIn("access_token", legacy.json)
         self.assertFalse(legacy.headers.getlist("Set-Cookie"))
         self.assertEqual(old_client.get("/api/me", headers={"Authorization": f"Bearer {self.ana_token}"}).status_code, 200)
         cookie_login = self.app.test_client().post("/api/login", json={"email": "ana@example.test", "password": "synthetic-only"}, headers={"Origin": ORIGIN})
         self.assertEqual(cookie_login.status_code, 200)
-        self.assertIn("access_token", cookie_login.json)
+        self.assertNotIn("access_token", cookie_login.json)
         self.assertTrue(any("__Host-mw_access=" in value for value in cookie_login.headers.getlist("Set-Cookie")))
         self.assertEqual(cookie_login.headers["Cache-Control"], "no-store")
 
@@ -211,6 +216,34 @@ class CustomerCookieAuthTest(unittest.TestCase):
         self.assertEqual(self.client.post("/api/auth/session/logout", headers={"Origin": ORIGIN, "X-CSRF-TOKEN": csrf}).status_code, 200)
         self.assertEqual(self.client.get("/api/auth/session", headers={"Origin": ORIGIN}).status_code, 401)
         self.assertEqual(self.client.post("/admin/test").status_code, 200)
+
+    def test_customer_signup_sets_cookie_without_json_token(self):
+        with patch("api.routes.send_email", return_value=True), patch("api.routes.get_admin_recipients", return_value=[]):
+            response = self.client.post(
+                "/api/signup",
+                json={"email": "new@example.test", "password": "synthetic-only"},
+                headers={"Origin": ORIGIN},
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertNotIn("access_token", response.json)
+        self.assertTrue(any("__Host-mw_access=" in value for value in response.headers.getlist("Set-Cookie")))
+        self.assertEqual(self.client.get("/api/auth/session", headers={"Origin": ORIGIN}).status_code, 200)
+
+    def test_admin_login_keeps_legacy_json_token_without_customer_cookie(self):
+        with self.app.app_context():
+            admin = Users(
+                email="admin@example.test", is_active=True, is_admin=True,
+                password=bcrypt.hashpw(b"synthetic-only", bcrypt.gensalt()).decode(),
+            )
+            db.session.add(admin)
+            db.session.commit()
+        response = self.client.post(
+            "/api/login", json={"email": "admin@example.test", "password": "synthetic-only"},
+            headers={"Origin": ORIGIN},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access_token", response.json)
+        self.assertFalse(any("__Host-mw_access=" in value for value in response.headers.getlist("Set-Cookie")))
 
     def test_customer_cookie_cannot_read_other_customer_payment_or_admin_api(self):
         if self.app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql:"):
