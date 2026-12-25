@@ -15,6 +15,6 @@ tasks:
       pipenv install &&
       python docs/assets/greeting.py back
   - command: >
-      npm install &&
+      npm ci --prefix apps/web-next &&
       python docs/assets/greeting.py front
     openMode: split-right

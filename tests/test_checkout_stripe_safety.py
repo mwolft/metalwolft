@@ -232,14 +232,15 @@ class CheckoutPaymentIntentSecurityTest(unittest.TestCase):
 
 
 class CheckoutSourceRegressionTest(unittest.TestCase):
-    def test_processing_path_does_not_clear_cart_from_legacy_checkout(self):
-        source = (ROOT_DIR / "src/front/js/component/CheckoutForm.jsx").read_text(encoding="utf-8")
-        start = source.index("const handleOrderCompletion")
-        end = source.index("const handlePayPalCheckoutContext")
-        handle_order_completion = source[start:end]
+    def test_processing_path_preserves_cart_in_active_checkout(self):
+        source = (ROOT_DIR / "apps/web-next/components/cart/StripePaymentForm.tsx").read_text(encoding="utf-8")
+        start = source.index('if (paymentIntent?.status === "processing")')
+        end = source.index('setFeedback({\n        type: "error"', start)
+        processing = source[start:end]
 
-        self.assertNotIn("actions.clearCart", handle_order_completion)
-        self.assertIn("attemptOrderFallback: false", source)
+        self.assertIn("persistCheckoutContext(paymentIntent.id, nextCheckoutToken)", processing)
+        self.assertIn("router.push(buildThankYouUrl(paymentIntent.id, nextCheckoutToken))", processing)
+        self.assertNotIn("clearCart", processing)
 
     def test_create_payment_intent_unexpected_error_is_sanitized(self):
         source = (ROOT_DIR / "src/api/routes.py").read_text(encoding="utf-8")
