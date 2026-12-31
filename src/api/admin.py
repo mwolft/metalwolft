@@ -45,10 +45,15 @@ from .models import (
     SupplierInvoiceTaxBreakdown,
     ManualInvoiceDraft, ManualInvoiceDraftLine, ManualOrderDraft, ManualOrderDraftLine,
     WorkOrder, CheckoutSessions, PaintConsumptionConfig, PaintReference, PaintColorLink, PaintMovement,
+    PaintWorkSession, PaintWorkSessionLine, PaintWorkSessionMovement,
     ConfirmedOrderContext, CustomerPhotoRequest, CustomerPhotoFollowupNote,
 )
 from api.paint_inventory import paint_stock_liters, paint_stocks_liters, record_paint_movement, record_paint_purchase, record_paint_count
 from api.paint_forecast import DEFAULT_LITERS_PER_UNIT, forecast_paint, paint_category
+from api.paint_work_sessions import (
+    _reference_matches, paint_progress_for_details, pending_paint_work_lines,
+    record_paint_work_session,
+)
 from api.accounting_excel_service import (
     AccountingExcelExportError,
     export_sales_accounting_entries,
@@ -1188,6 +1193,97 @@ class PaintInventoryAdminView(PaintSpanishViewMixin, BaseView):
         ), status
 
 
+class PaintWorkSessionAdminView(PaintSpanishViewMixin, BaseView):
+    def is_accessible(self):
+        return _admin_credentials_valid(request.authorization or {})
+
+    def inaccessible_callback(self, name, **kwargs):
+        return Response('Login required', 401, {'WWW-Authenticate': 'Basic realm="Login Required"'})
+
+    @expose('/', methods=['GET', 'POST'])
+    def index(self):
+        treatment = request.values.get('treatment', 'primer')
+        if treatment not in {'primer', 'enamel'}:
+            return ('Tratamiento no disponible', 400)
+        color = (request.values.get('color') or '').strip()
+        corrected_id = request.values.get('corrected_session_id', type=int)
+        corrected = db.session.get(PaintWorkSession, corrected_id) if corrected_id else None
+        if corrected_id and (corrected is None or corrected.treatment != treatment):
+            return ('Sesión de rectificación no disponible', 404)
+        if request.method == 'POST':
+            if not valid_admin_csrf_token(request.form.get('csrf_token')):
+                return ('Token CSRF no válido o caducado', 400)
+            request_key = request.form.get('request_key', '')
+            try:
+                lines = [(int(key[6:]), value) for key, value in request.form.items()
+                         if key.startswith('units_') and value.strip() not in {'', '0'}]
+                new_consumption = [(int(key[7:]), value) for key, value in request.form.items()
+                                   if key.startswith('liters_') and value.strip() not in {'', '0'}]
+                previous_ids = [int(value) for value in request.form.getlist('previous_movement_ids')]
+                previous_id = request.form.get('previous_movement_id', '').strip()
+                if previous_id:
+                    previous_ids.append(int(previous_id))
+                work = record_paint_work_session(
+                    db.session, treatment=treatment, lines=lines,
+                    new_consumption=new_consumption, previous_movement_ids=previous_ids,
+                    actor=request.authorization.username if request.authorization else 'Taller',
+                    note=request.form.get('note', '').strip(), request_key=request_key,
+                    corrected_session_id=corrected_id,
+                )
+                db.session.commit()
+            except (ValueError, TypeError, InvalidOperation, IntegrityError) as exc:
+                db.session.rollback()
+                duplicate = db.session.scalar(db.select(PaintWorkSession).where(PaintWorkSession.request_key == request_key))
+                if duplicate is not None:
+                    flash(f'La sesión {duplicate.id} ya estaba registrada.', 'info')
+                    return redirect(self.get_url('.index'))
+                current_app.logger.info('Paint work session rejected: %s', type(exc).__name__)
+                flash('No se pudo registrar la sesión. Comprueba unidades, referencias, saldo y movimientos anteriores.', 'error')
+                return self._render_form(treatment, color, corrected, status=400)
+            flash(f'Sesión de pintura {work.id} registrada.', 'success')
+            return redirect(self.get_url('.index'))
+        return self._render_form(treatment, color, corrected)
+
+    def _render_form(self, treatment, color, corrected, *, status=200):
+        pending = pending_paint_work_lines(db.session)
+        progress = paint_progress_for_details(db.session, (detail.id for _, detail, _, _ in pending))
+        colors = sorted({str(detail.color or '').strip() for _, detail, _, enamel in pending if enamel > 0 and detail.color})
+        if treatment == 'enamel' and color not in colors and corrected is None:
+            color = colors[0] if colors else ''
+        if corrected is not None:
+            original = {line.order_detail_id: line for line in corrected.lines}
+            rows = [(line.order_detail.order, line.order_detail,
+                     max(0, line.order_detail.quantity - progress.get((line.order_detail_id, 'primer'), 0)),
+                     max(0, line.order_detail.quantity - progress.get((line.order_detail_id, 'enamel'), 0)))
+                    for line in corrected.lines]
+            if treatment == 'enamel':
+                color = str(rows[0][1].color or '').strip() if rows else ''
+        else:
+            original = {}
+            rows = [(order, detail, primer, enamel) for order, detail, primer, enamel in pending
+                    if (primer if treatment == 'primer' else enamel) > 0
+                    and (treatment == 'primer' or str(detail.color or '').strip() == color)]
+        references = [reference for reference in db.session.execute(
+            db.select(PaintReference).where(PaintReference.is_active.is_(True))
+            .order_by(PaintReference.brand_range, PaintReference.color_name)
+        ).scalars() if _reference_matches(db.session, reference, treatment, color if treatment == 'enamel' else None)]
+        previous = db.session.execute(
+            db.select(PaintMovement).outerjoin(PaintWorkSessionMovement,
+                PaintWorkSessionMovement.movement_id == PaintMovement.id)
+            .where(PaintMovement.movement_type == 'consumption',
+                   PaintWorkSessionMovement.id.is_(None),
+                   PaintMovement.reference_id.in_([reference.id for reference in references]))
+            .order_by(PaintMovement.occurred_at.desc(), PaintMovement.id.desc()).limit(40)
+        ).scalars().all() if corrected is None and references else []
+        history = db.session.execute(db.select(PaintWorkSession)
+            .order_by(PaintWorkSession.id.desc()).limit(20)).scalars().all()
+        return self.render('admin/paint_work_sessions.html', treatment=treatment,
+            color=color, colors=colors, rows=rows, original=original,
+            references=references, previous=previous, history=history,
+            corrected=corrected, csrf_token=issue_admin_csrf_token(),
+            request_key=secrets.token_urlsafe(32), status=status), status
+
+
 class DeliveryEstimateCacheInvalidationMixin:
     form_base_class = SecureForm
 
@@ -2135,8 +2231,12 @@ def _paint_production_dashboard(db_session):
         )
         .order_by(Orders.order_date.asc(), Orders.id.asc())
     ).scalars().all()
+    progress = paint_progress_for_details(
+        db_session, (detail.id for order in orders for detail in order.order_details if detail.line_type == "physical")
+    )
 
     groups = {}
+    primer_pending_total = 0
     for order in orders:
         quote_snapshot = get_order_quote_snapshot(order)
         for detail in order.order_details:
@@ -2145,20 +2245,25 @@ def _paint_production_dashboard(db_session):
             configuration = _pending_manufacturing_configuration(quote_snapshot, detail)
             if not configuration["quantity"]:
                 continue
+            primer_pending = max(0, configuration["quantity"] - progress.get((detail.id, "primer"), 0))
+            enamel_pending = max(0, configuration["quantity"] - progress.get((detail.id, "enamel"), 0))
+            primer_pending_total += primer_pending
             code = str(detail.color or "").strip()
             group = groups.setdefault(code, {
                 "code": code, "label": configuration["color_label"],
                 "swatch": configuration["color_swatch"],
-                "units": 0, "details": [], "orders": {}, "references": [],
+                "units": 0, "pending_units": 0, "details": [], "orders": {}, "references": [],
                 "link_url": url_for("paintcolorlink.create_view"),
             })
             group["units"] += configuration["quantity"]
+            group["pending_units"] += enamel_pending
             line = {
                 "locator": order.locator or f"Pedido {order.id}",
                 "model": configuration["model_name"],
                 "height": configuration["height"],
                 "width": configuration["width"],
                 "quantity": configuration["quantity"],
+                "primer_pending": primer_pending, "enamel_pending": enamel_pending,
                 "order_url": url_for("orders.work_order_view", order_id=order.id),
             }
             group["details"].append(line)
@@ -2207,9 +2312,9 @@ def _paint_production_dashboard(db_session):
 
     colors = sorted(groups.values(), key=lambda group: (-group["units"], group["label"]))
     for group in colors:
-        group["needed"] = (Decimal(group["units"]) * enamel_rate).quantize(Decimal("0.001"))
+        group["needed"] = (Decimal(group["pending_units"]) * enamel_rate).quantize(Decimal("0.001"))
         group["references"] = [dict(reference, forecast=forecast_paint(
-            group["units"], enamel_rate, reference["stock"], reference["package_liters"]
+            group["pending_units"], enamel_rate, reference["stock"], reference["package_liters"]
         )) for reference in group["references"]]
         group["orders"] = sorted(group["orders"].values(), key=lambda order: (
             order["delivery_date"] is None, order["delivery_date"] or date.max, order["id"]
@@ -2220,12 +2325,14 @@ def _paint_production_dashboard(db_session):
         "colors": colors, "units": total_units,
         "enamel_rate": enamel_rate, "primer_rate": primer_rate,
         "primer": {
-            "needed": (Decimal(total_units) * primer_rate).quantize(Decimal("0.001")),
+            "needed": (Decimal(primer_pending_total) * primer_rate).quantize(Decimal("0.001")),
+            "pending_units": primer_pending_total,
             "references": [dict(reference, forecast=forecast_paint(
-                total_units, primer_rate, reference["stock"], reference["package_liters"]
+                primer_pending_total, primer_rate, reference["stock"], reference["package_liters"]
             )) for reference in primer_references],
         },
         "consumption_config_url": url_for("paintconsumptionconfig.edit_view", id=1),
+        "work_sessions_url": url_for("paintwork.index") if 'paintwork.index' in current_app.view_functions else None,
         "alerts": alerts, "inventory": inventory, "unlinked": unlinked,
         "stock_alert_count": len(alerts),
         "alert_count": len(alerts) + unlinked,
@@ -2411,6 +2518,20 @@ def _format_work_order_action(view, context, model, name):
     ).format(url=escape(action_url))
 
 
+def _format_order_paint_progress(view, context, model, name):
+    details = [detail for detail in model.order_details if detail.line_type == 'physical']
+    if not details:
+        return 'Sin líneas físicas'
+    progress = paint_progress_for_details(db.session, (detail.id for detail in details))
+    rows = [f'Línea {detail.id}: imprimación {progress.get((detail.id, "primer"), 0)}/{detail.quantity}; '
+            f'esmalte {progress.get((detail.id, "enamel"), 0)}/{detail.quantity}' for detail in details]
+    summary = Markup('<br>').join(escape(row) for row in rows)
+    if 'paintwork.index' not in current_app.view_functions:
+        return summary
+    url = view.get_url('paintwork.index')
+    return summary + Markup('<br><a href="{url}">Abrir sesiones de pintura</a>').format(url=escape(url))
+
+
 def _format_delivery_receipt_action(view, context, model, name):
     if order_contains_design_service(model):
         return Markup("<span class='text-muted'>No disponible para diseño previo</span>")
@@ -2556,6 +2677,7 @@ class OrderAdminView(SafeModelView):
         'customer_phone_snapshot',
         'shipping_address_summary',
         'work_order_action',
+        'paint_progress_summary',
         'delivery_receipt_action',
     ]
 
@@ -2589,6 +2711,7 @@ class OrderAdminView(SafeModelView):
         'customer_phone_snapshot': 'Teléfono',
         'shipping_address_summary': 'Direcci\u00f3n de env\u00edo',
         'work_order_action': 'Fabricación',
+        'paint_progress_summary': 'Avance de pintura',
         'delivery_receipt_action': 'Entrega personal',
     }
 
@@ -2620,6 +2743,7 @@ class OrderAdminView(SafeModelView):
             ) if m.shipping_address_summary else "—"
         ),
         'work_order_action': lambda v, c, m, p: _format_work_order_action(v, c, m, p),
+        'paint_progress_summary': _format_order_paint_progress,
         'delivery_receipt_action': lambda v, c, m, p: _format_delivery_receipt_action(v, c, m, p),
     }
 
@@ -6793,6 +6917,7 @@ def setup_admin(app):
     admin.add_view(PaintConsumptionConfigAdminView(PaintConsumptionConfig, db.session, name="Consumos medios", category="Inventario"))
     admin.add_view(PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales", category="Inventario"))
     admin.add_view(PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory", category="Inventario"))
+    admin.add_view(PaintWorkSessionAdminView(name="Sesiones de pintura", endpoint="paintwork", category="Inventario"))
 
     admin.add_view(OrderAdminView(Orders, db.session, name="Pedidos", category="Ventas"))
     admin.add_view(CommercialAnalyticsView(name="Analítica comercial", endpoint="commercialanalytics"))

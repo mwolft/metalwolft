@@ -406,7 +406,7 @@
     <section class="panel panel-default admin-paint" aria-labelledby="admin-paint-heading">
         <div class="panel-heading admin-paint__head">
             <strong id="admin-paint-heading"><span class="glyphicon glyphicon-tint" aria-hidden="true"></span>Pinturas y aprovisionamiento</strong>
-            <span class="admin-paint__links"><a class="btn btn-default btn-sm" href="{{ paint_production.consumption_config_url }}">Configurar consumos medios</a><a class="btn btn-default btn-sm btn--inventory" href="{{ paint_production.inventory_url }}">Abrir inventario</a></span>
+            <span class="admin-paint__links"><a class="btn btn-default btn-sm" href="{{ paint_production.consumption_config_url }}">Configurar consumos medios</a><a class="btn btn-default btn-sm btn--inventory" href="{{ paint_production.inventory_url }}">Abrir inventario</a>{% if paint_production.work_sessions_url %}<a class="btn btn-default btn-sm btn--inventory" href="{{ paint_production.work_sessions_url }}">Sesiones de pintura</a>{% endif %}</span>
         </div>
         <div class="panel-body">
             <div class="admin-paint__summary"><span><strong>{{ paint_production.units }}</strong>{{ 'unidad prevista' if paint_production.units == 1 else 'unidades previstas' }}</span><span><strong>{{ paint_production.colors|length }}</strong>{{ 'color' if paint_production.colors|length == 1 else 'colores' }}</span><span><strong>{{ paint_production.alert_count }}</strong>{{ 'alerta' if paint_production.alert_count == 1 else 'alertas' }}</span></div>
@@ -423,7 +423,7 @@
                 </div>
             {%- endmacro %}
             <div class="admin-paint__primer">
-                <div class="admin-paint__primer-heading"><strong class="admin-paint__primer-title"><span class="glyphicon glyphicon-th-large" aria-hidden="true"></span>Imprimación general<small>Base común para todos los colores</small></strong><span class="admin-paint__heading-meta"><strong>{{ liters(paint_production.primer.needed) }} L necesarios</strong><small>{{ paint_production.units }} {{ 'reja prevista' if paint_production.units == 1 else 'rejas previstas' }}</small></span></div>
+                <div class="admin-paint__primer-heading"><strong class="admin-paint__primer-title"><span class="glyphicon glyphicon-th-large" aria-hidden="true"></span>Imprimación general<small>Base común para todos los colores</small></strong><span class="admin-paint__heading-meta"><strong>{{ liters(paint_production.primer.needed) }} L necesarios</strong><small>{{ paint_production.primer.pending_units }} {{ 'reja pendiente' if paint_production.primer.pending_units == 1 else 'rejas pendientes' }} de imprimar</small></span></div>
                 <div class="admin-paint__primer-body"><small>Consumo medio: {{ liters(paint_production.primer_rate) }} L/reja. Necesidad calculada una sola vez sobre todas las unidades.</small>
                     {% if paint_production.primer.references|length > 1 %}<p class="admin-paint__alternatives">Referencias alternativas: cada previsión es individual; no sumar sus existencias ni recomendaciones.</p>{% endif %}
                     <div class="admin-paint__references">{% for reference in paint_production.primer.references %}{{ forecast_reference(reference) }}{% else %}<p class="admin-paint__missing">No hay imprimación activa; no se puede recomendar una compra concreta.</p>{% endfor %}</div>
@@ -431,7 +431,7 @@
             </div>
             {% for color in paint_production.colors %}
             <div class="admin-paint__color">
-                <div class="admin-paint__color-heading"><strong>{% if color.swatch %}<span class="admin-paint__swatch" style="background-color: {{ color.swatch }}" aria-hidden="true"></span>{% endif %}{{ color.label }}</strong><span class="admin-paint__heading-meta"><strong>{{ liters(color.needed) }} L de esmalte necesarios</strong><small>{{ color.units }} {{ 'reja prevista' if color.units == 1 else 'rejas previstas' }}</small></span></div>
+                <div class="admin-paint__color-heading"><strong>{% if color.swatch %}<span class="admin-paint__swatch" style="background-color: {{ color.swatch }}" aria-hidden="true"></span>{% endif %}{{ color.label }}</strong><span class="admin-paint__heading-meta"><strong>{{ liters(color.needed) }} L de esmalte necesarios</strong><small>{{ color.pending_units }} {{ 'reja pendiente' if color.pending_units == 1 else 'rejas pendientes' }} de esmaltar</small></span></div>
                 <div class="admin-paint__color-body">
                     <strong>Referencias de esmalte</strong> <small>Consumo medio: {{ liters(paint_production.enamel_rate) }} L/reja</small>
                     {% if color.references|length > 1 %}<p class="admin-paint__alternatives">Referencias alternativas: cada previsión es individual; no sumar sus existencias ni recomendaciones.</p>{% endif %}
