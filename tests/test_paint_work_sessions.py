@@ -1,0 +1,255 @@
+import unittest
+import sys
+import base64
+import re
+import os
+import threading
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+from urllib.parse import urlsplit
+
+SRC_DIR = Path(__file__).resolve().parents[1] / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from flask import Flask
+from flask_admin import Admin
+from sqlalchemy.orm import sessionmaker
+
+import api.admin as admin_module
+
+from api.models import (
+    Categories, CheckoutSessions, OrderDetails, Orders, PaintColorLink,
+    PaintMovement, PaintReference, PaintWorkSession, PaintWorkSessionMovement,
+    Products, Users, db,
+)
+from api.paint_inventory import paint_stock_liters
+from api.paint_work_sessions import paint_progress_for_details, pending_paint_work_lines, record_paint_work_session
+
+
+class PaintWorkSessionTest(unittest.TestCase):
+    def setUp(self):
+        test_url = os.environ.get("PAINT_TEST_DATABASE_URL")
+        if test_url:
+            parsed = urlsplit(test_url)
+            if (parsed.scheme not in {"postgresql", "postgresql+psycopg2"}
+                    or parsed.hostname not in {"127.0.0.1", "localhost"}
+                    or parsed.port != 55433 or parsed.path != "/paint_work_service_test"):
+                raise RuntimeError("Paint tests require the isolated local PostgreSQL database.")
+        self.app = Flask(__name__, template_folder=str(SRC_DIR / "templates"),
+                         static_folder=str(SRC_DIR / "static"))
+        self.app.config.update(SQLALCHEMY_DATABASE_URI=test_url or "sqlite:///:memory:", SQLALCHEMY_TRACK_MODIFICATIONS=False,
+                               SECRET_KEY="synthetic-paint-session-secret")
+        admin_module.ADMIN_USER = "paint-test-admin"
+        admin_module.ADMIN_PW = "paint-test-password"
+        admin = Admin(self.app, url="/admin")
+        admin.add_view(admin_module.PaintInventoryAdminView(name="Stock", endpoint="paintinventory"))
+        admin.add_view(admin_module.PaintWorkSessionAdminView(name="Sesiones", endpoint="paintwork"))
+        self.client = self.app.test_client()
+        db.init_app(self.app)
+        self.context = self.app.app_context()
+        self.context.push()
+        if test_url:
+            table_names = "categories checkout_sessions confirmed_order_contexts design_requests manual_order_drafts order_details orders paint_color_links paint_movements paint_references paint_work_session_lines paint_work_session_movements paint_work_sessions products subcategories users".split()
+            self.tables = [db.metadata.tables[name] for name in table_names]
+            db.metadata.create_all(bind=db.engine, tables=self.tables)
+        else:
+            self.tables = None
+            db.create_all()
+        category = Categories(nombre="Rejas", descripcion="Sintético", slug="rejas")
+        db.session.add(category)
+        db.session.flush()
+        product = Products(nombre="Reja", descripcion="Sintética", precio=100, categoria_id=category.id, slug="reja")
+        user = Users(email="taller@example.test", password="hash")
+        db.session.add_all([product, user])
+        db.session.flush()
+        self.details = []
+        for number in (1, 2):
+            order = Orders(user_id=user.id, total_amount=200, locator=f"TEST-{number}",
+                           order_date=datetime(2026, 1, number), order_status="pintura")
+            db.session.add(order)
+            db.session.flush()
+            detail = OrderDetails(order_id=order.id, product_id=product.id, quantity=2,
+                                  line_type="physical", color="satinado_blanco", precio_total=200)
+            db.session.add(detail)
+            db.session.add(CheckoutSessions(user_id=user.id, order_id=order.id,
+                public_checkout_token=f"paint-test-{number}", status="paid", quote_snapshot={"lines": []}))
+            self.details.append(detail)
+        self.primer = PaintReference(brand_range="Test", color_name="Base", finish="Base",
+            texture="Lisa", paint_type="Polvo", category="imprimacion",
+            purchase_format_liters=Decimal("5.000"), minimum_stock_liters=Decimal("1.000"), is_active=True)
+        self.enamel = PaintReference(brand_range="Test", color_name="Blanco", finish="Satinado liso",
+            texture="Lisa", paint_type="Polvo", category="esmalte",
+            purchase_format_liters=Decimal("5.000"), minimum_stock_liters=Decimal("1.000"), is_active=True)
+        db.session.add_all([self.primer, self.enamel])
+        db.session.flush()
+        db.session.add(PaintColorLink(reference_id=self.enamel.id, commercial_color_code="satinado_blanco"))
+        db.session.add_all([
+            PaintMovement(reference_id=self.primer.id, movement_type="initial", quantity_liters=Decimal("5.000"), reason="Inicial"),
+            PaintMovement(reference_id=self.enamel.id, movement_type="initial", quantity_liters=Decimal("5.000"), reason="Inicial"),
+        ])
+        db.session.commit()
+
+    def tearDown(self):
+        db.session.remove()
+        if self.tables is None:
+            db.drop_all()
+        else:
+            db.metadata.drop_all(bind=db.engine, tables=self.tables)
+        self.context.pop()
+
+    def record(self, key, *, treatment="primer", lines=None, new=(), previous=(), correction=None):
+        return record_paint_work_session(db.session, treatment=treatment,
+            lines=lines or [(self.details[0].id, "1")], new_consumption=new,
+            previous_movement_ids=previous, corrected_session_id=correction,
+            actor="Taller", note="Trabajo real", request_key=key)
+
+    def test_multi_order_partial_progress_and_actual_stock(self):
+        work = self.record("multi-order-session-001", lines=[(detail.id, "1") for detail in self.details],
+                           new=[(self.primer.id, "0.700")])
+        db.session.commit()
+        progress = paint_progress_for_details(db.session, (detail.id for detail in self.details))
+        self.assertEqual([progress[(detail.id, "primer")] for detail in self.details], [1, 1])
+        self.assertEqual(paint_stock_liters(db.session, self.primer.id), Decimal("4.300"))
+        self.assertEqual(paint_stock_liters(db.session, self.enamel.id), Decimal("5.000"))
+        self.assertEqual(len(work.movement_links), 1)
+
+    def test_prior_consumption_is_linked_without_second_stock_change(self):
+        prior = PaintMovement(reference_id=self.primer.id, movement_type="consumption",
+                              quantity_liters=Decimal("-0.500"), reason="Registrado antes")
+        db.session.add(prior)
+        db.session.commit()
+        stock = paint_stock_liters(db.session, self.primer.id)
+        self.record("prior-consumption-001", previous=[prior.id])
+        db.session.commit()
+        self.assertEqual(paint_stock_liters(db.session, self.primer.id), stock)
+        with self.assertRaises(ValueError):
+            self.record("prior-consumption-002", previous=[prior.id])
+        db.session.rollback()
+
+    def test_repeat_key_does_not_repeat_progress_or_stock(self):
+        first = self.record("repeat-work-session-001", new=[(self.primer.id, "0.600")])
+        db.session.commit()
+        second = self.record("repeat-work-session-001", new=[(self.primer.id, "0.600")])
+        self.assertEqual(first.id, second.id)
+        self.assertEqual(paint_stock_liters(db.session, self.primer.id), Decimal("4.400"))
+        self.assertEqual(paint_progress_for_details(db.session, [self.details[0].id])[(self.details[0].id, "primer")], 1)
+
+    def test_multiple_references_share_session_without_allocating_liters_to_lines(self):
+        other = PaintReference(brand_range="Test", color_name="Otra base", finish="Base",
+            texture="Lisa", paint_type="Polvo", category="imprimacion",
+            purchase_format_liters=Decimal("5.000"), minimum_stock_liters=Decimal("0.000"), is_active=True)
+        db.session.add(other)
+        db.session.flush()
+        db.session.add(PaintMovement(reference_id=other.id, movement_type="initial",
+                                     quantity_liters=Decimal("2.000"), reason="Inicial"))
+        db.session.commit()
+        work = self.record("multi-reference-session", lines=[(detail.id, "1") for detail in self.details],
+                           new=[(self.primer.id, "0.200"), (other.id, "0.300")])
+        db.session.commit()
+        self.assertEqual(len(work.lines), 2)
+        self.assertEqual(len(work.movement_links), 2)
+        self.assertEqual(paint_stock_liters(db.session, other.id), Decimal("1.700"))
+
+    def test_correction_restores_progress_without_automatic_stock_change(self):
+        first = self.record("corrected-work-session-001", new=[(self.primer.id, "0.600")])
+        db.session.commit()
+        self.record("correction-session-001", lines=[(self.details[0].id, "-1")], correction=first.id)
+        db.session.commit()
+        self.assertEqual(paint_progress_for_details(db.session, [self.details[0].id])[(self.details[0].id, "primer")], 0)
+        self.assertEqual(paint_stock_liters(db.session, self.primer.id), Decimal("4.400"))
+
+    def test_correction_cannot_undo_more_than_original_session(self):
+        first = self.record("corrected-work-session-002", new=[(self.primer.id, "0.600")])
+        db.session.commit()
+        self.record("correction-session-002", lines=[(self.details[0].id, "-1")], correction=first.id)
+        db.session.commit()
+        with self.assertRaises(ValueError):
+            self.record("correction-session-003", lines=[(self.details[0].id, "-1")], correction=first.id)
+        db.session.rollback()
+        self.assertEqual(PaintWorkSession.query.count(), 2)
+
+    def test_forecast_pending_units_are_independent_by_treatment(self):
+        self.record("primer-forecast-session", new=[(self.primer.id, "0.400")])
+        db.session.commit()
+        pending = {detail.id: (primer, enamel) for _, detail, primer, enamel in pending_paint_work_lines(db.session)}
+        self.assertEqual(pending[self.details[0].id], (1, 2))
+        self.assertEqual(pending[self.details[1].id], (2, 2))
+        self.record("enamel-forecast-session", treatment="enamel", new=[(self.enamel.id, "0.300")])
+        db.session.commit()
+        pending = {detail.id: (primer, enamel) for _, detail, primer, enamel in pending_paint_work_lines(db.session)}
+        self.assertEqual(pending[self.details[0].id], (1, 1))
+
+    def test_enamel_requires_compatible_color_and_finish(self):
+        self.record("enamel-session-001", treatment="enamel", new=[(self.enamel.id, "0.300")])
+        db.session.commit()
+        self.assertEqual(paint_progress_for_details(db.session, [self.details[0].id])[(self.details[0].id, "enamel")], 1)
+        with self.assertRaises(ValueError):
+            self.record("wrong-reference-001", treatment="enamel", lines=[(self.details[1].id, "1")],
+                        new=[(self.primer.id, "0.300")])
+        db.session.rollback()
+
+    def test_overcompletion_rolls_back_without_stock_movement(self):
+        with self.assertRaises(ValueError):
+            self.record("overcompleted-001", lines=[(self.details[0].id, "3")], new=[(self.primer.id, "0.300")])
+        db.session.rollback()
+        self.assertEqual(PaintWorkSession.query.count(), 0)
+        self.assertEqual(PaintWorkSessionMovement.query.count(), 0)
+        self.assertEqual(paint_stock_liters(db.session, self.primer.id), Decimal("5.000"))
+
+    def test_admin_form_and_csrf_rejection(self):
+        basic = base64.b64encode(b"paint-test-admin:paint-test-password").decode("ascii")
+        headers = {"Authorization": f"Basic {basic}"}
+        page = self.client.get("/admin/paintwork/", headers=headers)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Imprimaci", page.data)
+        self.assertIn(f'name="units_{self.details[0].id}"'.encode(), page.data)
+        key = re.search(rb'name="request_key" value="([^"]+)"', page.data).group(1).decode()
+        payload = {"treatment": "primer", "request_key": key, "note": "Trabajo de prueba",
+                   f"units_{self.details[0].id}": "1", f"liters_{self.primer.id}": "0.600"}
+        rejected = self.client.post("/admin/paintwork/", headers=headers, data=payload)
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(PaintWorkSession.query.count(), 0)
+        payload["csrf_token"] = re.search(rb'name="csrf_token" value="([^"]+)"', page.data).group(1).decode()
+        accepted = self.client.post("/admin/paintwork/", headers=headers, data=payload)
+        self.assertEqual(accepted.status_code, 302)
+        self.assertEqual(PaintWorkSession.query.count(), 1)
+
+    def test_concurrent_progress_cannot_exceed_line_quantity(self):
+        if db.engine.dialect.name != "postgresql":
+            self.skipTest("PostgreSQL-only row-lock test")
+        detail_id = self.details[0].id
+        reference_id = self.primer.id
+        Session = sessionmaker(bind=db.engine)
+        barrier = threading.Barrier(2)
+        outcomes = []
+
+        def attempt(number):
+            scoped = Session()
+            try:
+                barrier.wait(timeout=10)
+                record_paint_work_session(scoped, treatment="primer", lines=[(detail_id, "2")],
+                    new_consumption=[(reference_id, "0.500")], previous_movement_ids=(),
+                    actor="Taller", note="Concurrente", request_key=f"parallel-work-session-{number}")
+                scoped.commit()
+                outcomes.append("accepted")
+            except ValueError:
+                scoped.rollback()
+                outcomes.append("rejected")
+            finally:
+                scoped.close()
+
+        threads = [threading.Thread(target=attempt, args=(number,)) for number in (1, 2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=15)
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertCountEqual(outcomes, ["accepted", "rejected"])
+        self.assertEqual(paint_progress_for_details(db.session, [detail_id])[(detail_id, "primer")], 2)
+        self.assertEqual(paint_stock_liters(db.session, reference_id), Decimal("4.500"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1459,6 +1459,65 @@ class PaintMovement(db.Model):
     reference = db.relationship("PaintReference", back_populates="movements")
 
 
+class PaintWorkSession(db.Model):
+    __tablename__ = "paint_work_sessions"
+    __table_args__ = (
+        db.CheckConstraint("treatment IN ('primer', 'enamel')", name="ck_paint_work_session_treatment"),
+        db.CheckConstraint("kind IN ('work', 'correction')", name="ck_paint_work_session_kind"),
+        db.CheckConstraint("(kind = 'work' AND corrected_session_id IS NULL) OR (kind = 'correction' AND corrected_session_id IS NOT NULL)", name="ck_paint_work_session_correction_consistency"),
+        db.UniqueConstraint("request_key", name="uq_paint_work_session_request_key"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    treatment = db.Column(db.String(12), nullable=False)
+    kind = db.Column(db.String(12), nullable=False, default="work")
+    request_key = db.Column(db.String(64), nullable=False)
+    actor = db.Column(db.String(100), nullable=False)
+    note = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
+    corrected_session_id = db.Column(db.Integer, db.ForeignKey("paint_work_sessions.id"), nullable=True)
+    lines = db.relationship("PaintWorkSessionLine", back_populates="session", order_by="PaintWorkSessionLine.id")
+    movement_links = db.relationship("PaintWorkSessionMovement", back_populates="session")
+
+
+class PaintWorkSessionLine(db.Model):
+    __tablename__ = "paint_work_session_lines"
+    __table_args__ = (
+        db.UniqueConstraint("session_id", "order_detail_id", name="uq_paint_session_line_detail"),
+        db.CheckConstraint("units_delta <> 0", name="ck_paint_session_line_units_nonzero"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    session_id = db.Column(db.Integer, db.ForeignKey("paint_work_sessions.id", ondelete="RESTRICT"), nullable=False)
+    order_detail_id = db.Column(db.Integer, db.ForeignKey("order_details.id", ondelete="RESTRICT"), nullable=False)
+    units_delta = db.Column(db.Integer, nullable=False)
+    session = db.relationship("PaintWorkSession", back_populates="lines")
+    order_detail = db.relationship("OrderDetails")
+
+
+class PaintWorkSessionMovement(db.Model):
+    __tablename__ = "paint_work_session_movements"
+    __table_args__ = (
+        db.UniqueConstraint("movement_id", name="uq_paint_session_movement_once"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    session_id = db.Column(db.Integer, db.ForeignKey("paint_work_sessions.id", ondelete="RESTRICT"), nullable=False)
+    movement_id = db.Column(db.Integer, db.ForeignKey("paint_movements.id", ondelete="RESTRICT"), nullable=False)
+    session = db.relationship("PaintWorkSession", back_populates="movement_links")
+    movement = db.relationship("PaintMovement")
+
+
+@event.listens_for(PaintWorkSession, "before_update")
+@event.listens_for(PaintWorkSession, "before_delete")
+@event.listens_for(PaintWorkSessionLine, "before_update")
+@event.listens_for(PaintWorkSessionLine, "before_delete")
+@event.listens_for(PaintWorkSessionMovement, "before_update")
+@event.listens_for(PaintWorkSessionMovement, "before_delete")
+def prevent_paint_work_history_mutation(mapper, connection, target):
+    raise ValueError("Paint work history is immutable; record a correction instead.")
+
+
 @event.listens_for(PaintMovement, "before_update")
 @event.listens_for(PaintMovement, "before_delete")
 def prevent_paint_movement_mutation(mapper, connection, target):

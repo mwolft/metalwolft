@@ -1033,7 +1033,8 @@ class WorkOrderBuilderTest(unittest.TestCase):
             self.assertEqual([item["status"] for item in forecast["inventory"]], ["Stock bajo", "Agotado", "Disponible"])
             self.assertEqual(forecast["stock_alert_count"], 2)
             self.assertEqual(forecast["alert_count"], 4)
-            self.assertLessEqual(len(forecast_queries), 9)
+            # One batched query reads primer/enamel progress for all physical lines.
+            self.assertLessEqual(len(forecast_queries), 10)
             self.assertNotIn(excluded.locator, [detail["locator"] for color in forecast["colors"] for detail in color["details"]])
             self.assertNotIn(unpaid.locator, [detail["locator"] for color in forecast["colors"] for detail in color["details"]])
             self.assertNotIn(design.locator, [detail["locator"] for color in forecast["colors"] for detail in color["details"]])
