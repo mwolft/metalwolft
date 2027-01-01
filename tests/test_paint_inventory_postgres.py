@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy import create_engine, func, inspect, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
@@ -21,8 +21,12 @@ from sqlalchemy.orm import Session
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from api.models import PaintColorLink, PaintMovement, PaintReference  # noqa: E402
+from api.models import (  # noqa: E402
+    PaintColorLink, PaintMovement, PaintReference, PaintValuationEntry,
+    PaintWorkSession, PaintWorkSessionMovement,
+)
 from api.paint_inventory import paint_stock_liters, record_paint_movement, record_paint_purchase, record_paint_count  # noqa: E402
+from api.paint_valuation import record_stock_valuation, valuation_balance  # noqa: E402
 
 
 def migration(name):
@@ -62,22 +66,30 @@ class PaintInventoryPostgresTest(unittest.TestCase):
         cls.foundation = migration("d8e9f0a1b2c3_paint_inventory_foundations.py")
         cls.idempotency = migration("e9f0a1b2c3d4_paint_movement_idempotency.py")
         cls.consumption = migration("c7e8f901a2b3_paint_consumption_config.py")
+        cls.work_sessions = migration("b2e4f6a8c0d2_paint_work_sessions.py")
+        cls.valuation = migration("7f4e9a1c2b3d_paint_valuation.py")
         with cls.engine.begin() as connection:
             connection.execute(text("CREATE TABLE existing_marker (id integer primary key)"))
             connection.execute(text("INSERT INTO existing_marker (id) VALUES (42)"))
+            connection.execute(text("CREATE TABLE order_details (id integer primary key)"))
             apply_migration(connection, cls.foundation, "upgrade")
             apply_migration(connection, cls.idempotency, "upgrade")
             apply_migration(connection, cls.consumption, "upgrade")
+            apply_migration(connection, cls.work_sessions, "upgrade")
+            apply_migration(connection, cls.valuation, "upgrade")
 
     @classmethod
     def tearDownClass(cls):
         try:
             with cls.engine.begin() as connection:
+                apply_migration(connection, cls.valuation, "downgrade")
+                apply_migration(connection, cls.work_sessions, "downgrade")
                 apply_migration(connection, cls.consumption, "downgrade")
                 apply_migration(connection, cls.idempotency, "downgrade")
                 apply_migration(connection, cls.foundation, "downgrade")
                 assert connection.scalar(text("SELECT id FROM existing_marker")) == 42
                 assert "paint_references" not in inspect(connection).get_table_names()
+                connection.execute(text("DROP TABLE order_details"))
         finally:
             cls.engine.dispose()
             with cls.manager.begin() as connection:
@@ -233,6 +245,93 @@ class PaintInventoryPostgresTest(unittest.TestCase):
         with Session(self.engine) as session:
             self.assertEqual(paint_stock_liters(session, reference_id), Decimal("8.000"))
             self.assertEqual(len(session.scalars(select(PaintMovement).where(PaintMovement.reference_id == reference_id)).all()), 3)
+
+    def test_valuation_migration_and_immutable_entries(self):
+        with self.engine.begin() as connection:
+            self.assertIn("paint_valuation_entries", inspect(connection).get_table_names())
+            self.assertIn("purchase_supplier", [column["name"] for column in inspect(connection).get_columns("paint_movements")])
+        reference_id = self.new_reference("1.000")
+        with Session(self.engine) as session:
+            entry = record_stock_valuation(
+                session, reference_id=reference_id, quantity_liters="1.000", total_cost="9.00",
+                basis="accredited", reason="Synthetic documented opening", request_key="synthetic-postgres-opening",
+            )
+            session.commit()
+            entry_id = entry.id
+            self.assertEqual(valuation_balance(session, reference_id)["known_value"], Decimal("9.000000"))
+        with self.assertRaises(DBAPIError):
+            with self.engine.begin() as connection:
+                connection.execute(text("UPDATE paint_valuation_entries SET reason='changed' WHERE id=:id"), {"id": entry_id})
+
+    def test_concurrent_valued_consumption_is_serialized(self):
+        reference_id = self.new_reference("10.000")
+        with Session(self.engine) as session:
+            record_stock_valuation(session, reference_id=reference_id, quantity_liters="10.000", total_cost="100.00",
+                                   basis="accredited", reason="Synthetic opening", request_key=f"{reference_id}-valuation-opening")
+            session.commit()
+        barrier = threading.Barrier(2)
+
+        def consume():
+            with Session(self.engine) as session:
+                barrier.wait(timeout=10)
+                try:
+                    record_paint_movement(session, reference_id=reference_id, movement_type="consumption",
+                                          quantity_liters="-7.000", reason="Synthetic use")
+                    session.commit()
+                    return True
+                except ValueError:
+                    session.rollback()
+                    return False
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(lambda _: consume(), range(2))), [False, True])
+        with Session(self.engine) as session:
+            balance = valuation_balance(session, reference_id)
+            self.assertEqual((balance["stock"], balance["known_value"]), (Decimal("3.000"), Decimal("30.000000")))
+            self.assertEqual(session.scalar(select(func.count(PaintValuationEntry.id)).where(PaintValuationEntry.reference_id == reference_id)), 3)
+
+    def test_concurrent_opening_cannot_value_same_unknown_stock_twice(self):
+        reference_id = self.new_reference("1.000")
+        barrier = threading.Barrier(2)
+
+        def value(index):
+            with Session(self.engine) as session:
+                barrier.wait(timeout=10)
+                try:
+                    record_stock_valuation(
+                        session, reference_id=reference_id, quantity_liters="1.000", total_cost="9.00",
+                        basis="accredited", reason="Synthetic documented opening",
+                        request_key=f"{reference_id}-concurrent-opening-{index}",
+                    )
+                    session.commit()
+                    return True
+                except ValueError:
+                    session.rollback()
+                    return False
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(value, range(2))), [False, True])
+        with Session(self.engine) as session:
+            self.assertEqual(valuation_balance(session, reference_id)["unknown_liters"], Decimal("0.000"))
+            self.assertEqual(valuation_balance(session, reference_id)["known_value"], Decimal("9.000000"))
+
+    def test_paint_session_can_link_valued_movement_without_a_second_debit(self):
+        reference_id = self.new_reference("2.000")
+        with Session(self.engine) as session:
+            record_stock_valuation(session, reference_id=reference_id, quantity_liters="2.000", total_cost="20.00",
+                                   basis="accredited", reason="Documented", request_key=f"{reference_id}-session-opening")
+            movement = record_paint_movement(session, reference_id=reference_id, movement_type="consumption",
+                                             quantity_liters="-0.500", reason="Synthetic paint work")
+            work = PaintWorkSession(treatment="enamel", kind="work", request_key=f"{reference_id}-session-key",
+                                    actor="synthetic", note="Synthetic work")
+            session.add(work)
+            session.flush()
+            session.add(PaintWorkSessionMovement(session_id=work.id, movement_id=movement.id))
+            session.commit()
+        with Session(self.engine) as session:
+            self.assertEqual((paint_stock_liters(session, reference_id), valuation_balance(session, reference_id)["known_value"]),
+                             (Decimal("1.500"), Decimal("15.000000")))
+            self.assertEqual(session.scalar(select(func.count(PaintValuationEntry.id)).where(PaintValuationEntry.reference_id == reference_id)), 3)
 
 
 if __name__ == "__main__":

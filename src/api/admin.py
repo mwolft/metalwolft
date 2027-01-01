@@ -44,11 +44,15 @@ from .models import (
     AccountingEntry, SupplierInvoice, SupplierInvoiceDocument, SupplierInvoiceExtraction,
     SupplierInvoiceTaxBreakdown,
     ManualInvoiceDraft, ManualInvoiceDraftLine, ManualOrderDraft, ManualOrderDraftLine,
-    WorkOrder, CheckoutSessions, PaintConsumptionConfig, PaintReference, PaintColorLink, PaintMovement,
+    WorkOrder, CheckoutSessions, PaintConsumptionConfig, PaintReference, PaintColorLink, PaintMovement, PaintValuationEntry,
     PaintWorkSession, PaintWorkSessionLine, PaintWorkSessionMovement,
     ConfirmedOrderContext, CustomerPhotoRequest, CustomerPhotoFollowupNote,
 )
 from api.paint_inventory import paint_stock_liters, paint_stocks_liters, record_paint_movement, record_paint_purchase, record_paint_count
+from api.paint_valuation import (
+    accredit_estimate, purchase_prices, record_stock_valuation, record_value_correction,
+    valuation_balance, valuation_balances,
+)
 from api.paint_forecast import DEFAULT_LITERS_PER_UNIT, forecast_paint, paint_category
 from api.paint_work_sessions import (
     _reference_matches, paint_progress_for_details, pending_paint_work_lines,
@@ -1092,10 +1096,46 @@ class PaintInventoryAdminView(PaintSpanishViewMixin, BaseView):
         rows = db.session.execute(
             db.select(PaintReference, func.coalesce(func.sum(PaintMovement.quantity_liters), 0), func.count(PaintMovement.id))
             .outerjoin(PaintMovement, PaintMovement.reference_id == PaintReference.id)
-            .where(PaintReference.is_active.is_(True))
             .group_by(PaintReference.id)
             .order_by(PaintReference.brand_range, PaintReference.color_name, PaintReference.id)
         ).all()
+        active_rows = [row for row in rows if row[0].is_active]
+        balances = valuation_balances(db.session, {reference.id: stock for reference, stock, _ in rows})
+        prices = {}
+        if active_rows:
+            priced_movements = db.session.execute(
+                db.select(PaintMovement).where(
+                    PaintMovement.reference_id.in_([reference.id for reference, _, _ in active_rows]),
+                    PaintMovement.movement_type == 'purchase',
+                    PaintMovement.acquisition_cost.is_not(None),
+                ).order_by(PaintMovement.occurred_at, PaintMovement.id)
+            ).scalars()
+            for movement in priced_movements:
+                price = Decimal(movement.acquisition_cost) / Decimal(movement.quantity_liters)
+                prices.setdefault(movement.reference_id, []).append(price)
+        from zoneinfo import ZoneInfo
+        month_start = datetime.now(ZoneInfo('Europe/Madrid')).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        monthly_entries = db.session.execute(
+            db.select(PaintMovement, PaintValuationEntry).outerjoin(
+                PaintValuationEntry, PaintValuationEntry.movement_id == PaintMovement.id
+            ).where(PaintMovement.occurred_at >= month_start.astimezone(timezone.utc))
+        ).all()
+        monthly = {'purchases': Decimal('0'), 'consumption': Decimal('0'), 'loss': Decimal('0'),
+                   'unpriced_purchases': 0, 'unpriced_consumption': False, 'unpriced_loss': False}
+        for movement, entry in monthly_entries:
+            if movement.movement_type == 'purchase':
+                if movement.acquisition_cost is None:
+                    monthly['unpriced_purchases'] += 1
+                else:
+                    monthly['purchases'] += Decimal(movement.acquisition_cost)
+            elif movement.movement_type in {'consumption', 'loss'}:
+                if entry is not None:
+                    monthly[movement.movement_type] -= Decimal(entry.accredited_value_delta) + Decimal(entry.estimated_value_delta)
+                if entry is None or -Decimal(entry.accredited_liters_delta) - Decimal(entry.estimated_liters_delta) < -Decimal(movement.quantity_liters):
+                    monthly[f'unpriced_{movement.movement_type}'] = True
+        inventory_value = sum((balance['known_value'] for balance in balances.values()), Decimal('0'))
+        unknown_liters = sum((balance['unknown_liters'] for balance in balances.values()), Decimal('0'))
+        estimated_value = sum((balance['estimated_value'] for balance in balances.values()), Decimal('0'))
         swatches = {}
         if rows:
             links = db.session.execute(
@@ -1107,12 +1147,20 @@ class PaintInventoryAdminView(PaintSpanishViewMixin, BaseView):
                 swatch = _PRODUCTION_QUEUE_COLOR_SWATCHES.get(link.commercial_color_code)
                 if swatch and link.reference_id not in swatches:
                     swatches[link.reference_id] = swatch
-        return self.render('admin/paint_inventory.html', format_liters=_format_paint_liters, rows=[
+        return self.render('admin/paint_inventory.html', format_liters=_format_paint_liters,
+                           inventory_value=inventory_value, unknown_liters=unknown_liters,
+                           estimated_value=estimated_value, monthly=monthly, rows=[
             {
                 'reference': reference,
                 'stock': Decimal(stock).quantize(Decimal('0.001')),
                 'status': 'Agotado' if not stock else 'Stock bajo' if stock <= reference.minimum_stock_liters else 'Disponible',
                 'movement_count': movement_count,
+                'valuation': balances[reference.id],
+                'last_price': prices.get(reference.id, [None])[-1],
+                'price_change': (
+                    (prices[reference.id][-1] / prices[reference.id][-2] - 1) * 100
+                    if len(prices.get(reference.id, [])) > 1 and prices[reference.id][-2] else None
+                ),
                 'swatch': swatches.get(reference.id),
                 'category_filter': paint_category(reference.category),
                 'is_spray': any(
@@ -1121,7 +1169,7 @@ class PaintInventoryAdminView(PaintSpanishViewMixin, BaseView):
                     for token in ('spray', 'aerosol')
                 ),
             }
-            for reference, stock, movement_count in rows
+            for reference, stock, movement_count in active_rows
         ])
 
     @expose('/<int:reference_id>/historico/')
@@ -1133,10 +1181,19 @@ class PaintInventoryAdminView(PaintSpanishViewMixin, BaseView):
             db.select(PaintMovement).where(PaintMovement.reference_id == reference_id)
             .order_by(PaintMovement.occurred_at.desc(), PaintMovement.id.desc())
         ).scalars().all()
+        entries = db.session.execute(
+            db.select(PaintValuationEntry).where(PaintValuationEntry.reference_id == reference_id)
+            .order_by(PaintValuationEntry.occurred_at.desc(), PaintValuationEntry.id.desc())
+        ).scalars().all()
+        by_movement = {entry.movement_id: entry for entry in entries if entry.movement_id is not None}
+        price_history = purchase_prices(db.session, reference_id)
         from zoneinfo import ZoneInfo
-        return self.render('admin/paint_inventory_history.html', reference=reference, movements=[
+        return self.render('admin/paint_inventory_history.html', reference=reference,
+                           valuations=[entry for entry in entries if entry.movement_id is None],
+                           price_history=price_history, balance=valuation_balance(db.session, reference_id), movements=[
             {
                 'movement': movement,
+                'valuation': by_movement.get(movement.id),
                 'date': (movement.occurred_at.replace(tzinfo=timezone.utc) if movement.occurred_at.tzinfo is None else movement.occurred_at)
                 .astimezone(ZoneInfo('Europe/Madrid')).strftime('%d/%m/%Y %H:%M'),
             }
@@ -1170,6 +1227,8 @@ class PaintInventoryAdminView(PaintSpanishViewMixin, BaseView):
                         bottle_count=request.form.get('bottle_count'),
                         capacity_liters=request.form.get('capacity_liters'),
                         acquisition_cost=request.form.get('acquisition_cost') or None,
+                        purchase_supplier=request.form.get('purchase_supplier') or None,
+                        purchase_invoice_number=request.form.get('purchase_invoice_number') or None,
                         reason=reason, request_key=request_key,
                     )
                 elif kind == 'count':
@@ -1202,6 +1261,60 @@ class PaintInventoryAdminView(PaintSpanishViewMixin, BaseView):
                 flash(f'Movimiento registrado. Saldo anterior: {movement.previous_stock_liters:.3f} L. Saldo nuevo: {movement.resulting_stock_liters:.3f} L.', 'success')
             return redirect(self.get_url('.history', reference_id=reference_id))
         return self._render_record(reference, kind)
+
+    @expose('/<int:reference_id>/valoracion/', methods=['GET', 'POST'])
+    def value_stock(self, reference_id):
+        reference = db.session.get(PaintReference, reference_id)
+        if reference is None or not reference.is_active:
+            return ('Referencia no disponible', 404)
+        if request.method == 'POST':
+            if not valid_admin_csrf_token(request.form.get('csrf_token')):
+                return ('Token CSRF no válido o caducado', 400)
+            request_key = request.form.get('request_key', '')
+            try:
+                mode = request.form.get('mode')
+                if mode == 'opening':
+                    record_stock_valuation(
+                        db.session, reference_id=reference_id,
+                        quantity_liters=request.form.get('quantity_liters'),
+                        total_cost=request.form.get('total_cost'),
+                        basis=request.form.get('basis'), reason=request.form.get('reason'),
+                        request_key=request_key,
+                    )
+                elif mode == 'correction':
+                    record_value_correction(
+                        db.session, reference_id=reference_id,
+                        value_delta=request.form.get('value_delta'),
+                        basis=request.form.get('basis'), reason=request.form.get('reason'),
+                        request_key=request_key,
+                    )
+                elif mode == 'accredit':
+                    accredit_estimate(
+                        db.session, reference_id=reference_id,
+                        quantity_liters=request.form.get('quantity_liters'),
+                        reason=request.form.get('reason'), request_key=request_key,
+                    )
+                else:
+                    raise ValueError('Unknown valuation operation.')
+                db.session.commit()
+            except (ValueError, TypeError, InvalidOperation, IntegrityError):
+                db.session.rollback()
+                if db.session.scalar(db.select(PaintValuationEntry.id).where(PaintValuationEntry.request_key == request_key)):
+                    flash('Esta valoración ya estaba registrada.', 'info')
+                    return redirect(self.get_url('.history', reference_id=reference_id))
+                flash('No se pudo registrar la valoración. Revisa litros, coste y motivo.', 'error')
+                return self._render_valuation(reference, status=400)
+            flash('Valoración registrada sin modificar las existencias físicas.', 'success')
+            return redirect(self.get_url('.history', reference_id=reference_id))
+        return self._render_valuation(reference)
+
+    def _render_valuation(self, reference, *, status=200):
+        return self.render(
+            'admin/paint_inventory_valuation.html', reference=reference,
+            balance=valuation_balance(db.session, reference.id),
+            csrf_token=issue_admin_csrf_token(), request_key=secrets.token_urlsafe(32),
+            format_liters=_format_paint_liters,
+        ), status
 
     def _render_record(self, reference, kind, *, status=200):
         return self.render(

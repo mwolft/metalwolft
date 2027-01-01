@@ -47,7 +47,7 @@ def paint_stocks_liters(session, reference_ids):
     return {reference_id: Decimal(total).quantize(LITER) for reference_id, total in rows}
 
 
-def record_paint_movement(session, *, reference_id, movement_type, quantity_liters, reason, acquisition_cost=None, request_key=None):
+def record_paint_movement(session, *, reference_id, movement_type, quantity_liters, reason, acquisition_cost=None, request_key=None, purchase_supplier=None, purchase_invoice_number=None):
     """Lock the reference row before reading the balance; caller commits the transaction."""
     quantity = _decimal(quantity_liters)
     if quantity == 0 or (
@@ -63,6 +63,13 @@ def record_paint_movement(session, *, reference_id, movement_type, quantity_lite
         raise ValueError("Acquisition cost cannot be negative.")
     if request_key is not None and (not isinstance(request_key, str) or not 16 <= len(request_key) <= 64):
         raise ValueError("Invalid operation key.")
+    if cost is not None and movement_type != "purchase":
+        raise ValueError("Only purchases can carry an acquisition cost.")
+    if movement_type != "purchase" and (purchase_supplier or purchase_invoice_number):
+        raise ValueError("Purchase details require a purchase movement.")
+    for value, maximum in ((purchase_supplier, 160), (purchase_invoice_number, 100)):
+        if value is not None and (not isinstance(value, str) or len(value.strip()) > maximum):
+            raise ValueError("Invalid purchase detail.")
 
     # PostgreSQL serializes all writers for this reference through this row lock.
     reference = session.scalar(
@@ -84,16 +91,21 @@ def record_paint_movement(session, *, reference_id, movement_type, quantity_lite
         quantity_liters=quantity,
         reason=reason.strip(),
         acquisition_cost=cost,
+        purchase_supplier=purchase_supplier.strip() or None if purchase_supplier else None,
+        purchase_invoice_number=purchase_invoice_number.strip() or None if purchase_invoice_number else None,
         request_key=request_key,
     )
     session.add(movement)
     session.flush()
+    from api.paint_valuation import record_movement_valuation
+
+    record_movement_valuation(session, movement, previous_stock)
     movement.previous_stock_liters = previous_stock
     movement.resulting_stock_liters = previous_stock + quantity
     return movement
 
 
-def record_paint_purchase(session, *, reference_id, bottle_count, capacity_liters, reason, acquisition_cost=None, request_key=None):
+def record_paint_purchase(session, *, reference_id, bottle_count, capacity_liters, reason, acquisition_cost=None, request_key=None, purchase_supplier=None, purchase_invoice_number=None):
     try:
         count = int(bottle_count)
     except (TypeError, ValueError):
@@ -107,6 +119,7 @@ def record_paint_purchase(session, *, reference_id, bottle_count, capacity_liter
         session, reference_id=reference_id, movement_type="purchase",
         quantity_liters=capacity * count, reason=reason,
         acquisition_cost=acquisition_cost, request_key=request_key,
+        purchase_supplier=purchase_supplier, purchase_invoice_number=purchase_invoice_number,
     )
 
 

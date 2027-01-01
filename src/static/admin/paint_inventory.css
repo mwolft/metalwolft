@@ -1,4 +1,21 @@
 .mw-paint-inventory { max-width: 1200px; color: #263746; }
+.mw-paint-inventory__economics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
+.mw-paint-inventory__economics > div { min-width: 0; padding: 10px; background: #f3f6f8; border: 1px solid #dce3e9; border-radius: 6px; }
+.mw-paint-inventory__economics span, .mw-paint-inventory__economics small { display: block; color: #52616b; }
+.mw-paint-inventory__economics strong { display: block; color: #193c59; font-size: 19px; }
+.mw-paint-inventory__value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 4px 0 8px; }
+.mw-paint-inventory__value strong { color: #193c59; font-size: 17px; }
+.mw-paint-inventory__value span, .mw-paint-inventory__value small { color: #52616b; font-size: 12px; }
+.mw-paint-inventory__value small { flex-basis: 100%; }
+.mw-paint-valuation { max-width: 1050px; }
+.mw-paint-valuation__forms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.mw-paint-valuation__forms form { padding: 12px; border: 1px solid #dce3e9; border-radius: 6px; }
+.mw-paint-valuation__forms h2 { font-size: 17px; margin: 0 0 10px; }
+.mw-paint-valuation__forms label { display: block; font-weight: 600; }
+.mw-paint-valuation__forms .form-control { margin: 4px 0 10px; font-weight: 400; }
+#paint-price-chart { min-height: 150px; background: #f3f6f8; border: 1px solid #dce3e9; border-radius: 6px; }
+#paint-price-chart [data-price] { display: none; }
+#paint-price-chart svg { display: block; width: 100%; height: 150px; }
 .mw-paint-inventory__toolbar { display: grid; grid-template-columns: auto minmax(180px, 1fr) auto minmax(170px, 220px); align-items: center; gap: 8px 10px; margin: 14px 0 10px; }
 .mw-paint-inventory__toolbar label { margin: 0; }
 .mw-paint-inventory__toolbar .form-control { min-height: 38px; }
@@ -28,6 +45,8 @@
 .mw-paint-inventory__actions .btn { border-radius: 4px; font-size: 12px; min-height: 34px; padding: 6px 8px; }
 
 @media (max-width: 700px) {
+  .mw-paint-inventory__economics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mw-paint-valuation__forms { grid-template-columns: minmax(0, 1fr); }
   .mw-paint-inventory__toolbar { grid-template-columns: 1fr; gap: 5px; }
   .mw-paint-inventory__toolbar label:not(:first-child) { margin-top: 6px; }
   .mw-paint-inventory__list { grid-template-columns: minmax(0, 1fr); gap: 10px; }

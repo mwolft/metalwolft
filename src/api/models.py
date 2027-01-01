@@ -1455,8 +1455,35 @@ class PaintMovement(db.Model):
     occurred_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
     reason = db.Column(db.String(255), nullable=False)
     acquisition_cost = db.Column(db.Numeric(12, 2), nullable=True)
+    purchase_supplier = db.Column(db.String(160), nullable=True)
+    purchase_invoice_number = db.Column(db.String(100), nullable=True)
     request_key = db.Column(db.String(64), nullable=True)
     reference = db.relationship("PaintReference", back_populates="movements")
+
+
+class PaintValuationEntry(db.Model):
+    """Immutable economic delta; physical liters remain in PaintMovement."""
+
+    __tablename__ = "paint_valuation_entries"
+    __table_args__ = (
+        db.CheckConstraint("kind IN ('movement', 'opening', 'correction', 'reclassify')", name="ck_paint_valuation_kind"),
+        db.UniqueConstraint("movement_id", name="uq_paint_valuation_movement"),
+        db.UniqueConstraint("request_key", name="uq_paint_valuation_request_key"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    reference_id = db.Column(db.Integer, db.ForeignKey("paint_references.id", ondelete="RESTRICT"), nullable=False)
+    movement_id = db.Column(db.Integer, db.ForeignKey("paint_movements.id", ondelete="RESTRICT"), nullable=True)
+    kind = db.Column(db.String(16), nullable=False)
+    accredited_liters_delta = db.Column(db.Numeric(12, 3), nullable=False, default=0)
+    estimated_liters_delta = db.Column(db.Numeric(12, 3), nullable=False, default=0)
+    accredited_value_delta = db.Column(db.Numeric(16, 6), nullable=False, default=0)
+    estimated_value_delta = db.Column(db.Numeric(16, 6), nullable=False, default=0)
+    reason = db.Column(db.String(255), nullable=False)
+    request_key = db.Column(db.String(64), nullable=True)
+    occurred_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
+    reference = db.relationship("PaintReference")
+    movement = db.relationship("PaintMovement")
 
 
 class PaintWorkSession(db.Model):
@@ -1520,6 +1547,8 @@ def prevent_paint_work_history_mutation(mapper, connection, target):
 
 @event.listens_for(PaintMovement, "before_update")
 @event.listens_for(PaintMovement, "before_delete")
+@event.listens_for(PaintValuationEntry, "before_update")
+@event.listens_for(PaintValuationEntry, "before_delete")
 def prevent_paint_movement_mutation(mapper, connection, target):
     raise ValueError("Paint movements are immutable; record a correcting movement instead.")
 
