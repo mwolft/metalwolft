@@ -4,12 +4,20 @@
 <style>
   .paint-work { max-width: 1050px; color: #263746; }
   .paint-work h1 { font-size: 24px; margin: 0 0 14px; }
-  .paint-work__filters, .paint-work__row, .paint-work__reference { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+  .paint-work__filters, .paint-work__row, .paint-work__reference { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
   .paint-work__filters, .paint-work__panel { background: #f5f7f9; border: 1px solid #dce3e9; border-radius: 6px; padding: 14px; margin-bottom: 16px; }
-  .paint-work__row, .paint-work__reference { border-top: 1px solid #dce3e9; padding: 10px 0; }
+  .paint-work__row, .paint-work__reference { border-top: 1px solid #dce3e9; padding: 8px 0; }
   .paint-work__row:first-child, .paint-work__reference:first-child { border-top: 0; }
+  .paint-work__work-title { font-size: 18px; font-weight: 600; margin: 2px 0 6px; }
+  .paint-work__order { margin: 12px 0 18px; border: 1px solid #dce3e9; border-radius: 6px; overflow: hidden; background: #fff; }
+  .paint-work__order-header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; align-items: center; padding: 9px 13px; background: #edf1f3; border-bottom: 1px solid #dce3e9; }
+  .paint-work__order-header strong { color: #193c59; font-size: 16px; }
+  .paint-work__order-lines { margin: 9px 13px 10px; padding-left: 12px; border-left: 2px solid #c6d0d7; }
   .paint-work__identity { flex: 1 1 350px; min-width: 0; }
   .paint-work__identity small { display: block; color: #52616b; }
+  .paint-work__progress { display: inline-block; margin-right: 10px; }
+  .paint-work__progress--done { color: #237249; font-weight: 600; }
+  .paint-work__progress .glyphicon { margin-right: 3px; font-size: 11px; }
   .paint-work__number { width: 110px; }
   .paint-work label { margin: 0; }
   .paint-work input[type=number], .paint-work select { min-height: 40px; }
@@ -44,20 +52,28 @@
     <input type="hidden" name="treatment" value="{{ treatment }}">
     <input type="hidden" name="color" value="{{ color }}">
     {% if corrected %}<input type="hidden" name="corrected_session_id" value="{{ corrected.id }}"><p><strong>Rectificación de la sesión {{ corrected.id }}.</strong> Introduce unidades con signo; no se modificará el histórico.</p>{% endif %}
-    <h2>Unidades trabajadas</h2>
+    <h2 class="paint-work__work-title">Unidades trabajadas</h2>
     <p class="text-muted">La imprimación y el esmalte se confirman por separado. Los litros corresponden a toda la sesión, no a cada pedido.</p>
     {% if treatment == 'enamel' and not color and not corrected %}<p class="text-muted">Selecciona un color comercial para registrar una sesión de esmalte.</p>{% endif %}
-    {% for order, detail, primer_pending, enamel_pending in rows %}
+    {% for group in order_groups %}
+    <section class="paint-work__order" aria-labelledby="paint-work-order-{{ loop.index }}">
+      <div class="paint-work__order-header"><strong id="paint-work-order-{{ loop.index }}">{{ group.order.locator or 'Pedido ' ~ group.order.id }}</strong><span>{{ group.units }} {{ 'reja' if group.units == 1 else 'rejas' }}</span></div>
+      <div class="paint-work__order-lines">
+    {% for order, detail, primer_pending, enamel_pending in group.rows %}
       {% set pending = primer_pending if treatment == 'primer' else enamel_pending %}
       <div class="paint-work__row">
-        <div class="paint-work__identity"><strong>{{ order.locator or 'Pedido ' ~ order.id }}</strong> · {{ detail.product.nombre if detail.product else 'Reja' }}
-          <small>{{ detail.color or 'Color sin asignar' }} · {{ detail.alto or '?' }} × {{ detail.ancho or '?' }} cm · Imprimación: {{ detail.quantity - primer_pending }}/{{ detail.quantity }} · Esmalte: {{ detail.quantity - enamel_pending }}/{{ detail.quantity }}</small>
+        <div class="paint-work__identity"><strong>{{ detail.product.nombre if detail.product else 'Reja' }}</strong>
+          <small>{{ color_labels[detail.id] }} · {{ detail.alto or '?' }} × {{ detail.ancho or '?' }} cm</small>
+          <small><span class="paint-work__progress{% if primer_pending == 0 %} paint-work__progress--done{% endif %}">{% if primer_pending == 0 %}<span class="glyphicon glyphicon-ok" aria-hidden="true"></span>{% endif %}Imprimación: {{ detail.quantity - primer_pending }}/{{ detail.quantity }}</span><span class="paint-work__progress{% if enamel_pending == 0 %} paint-work__progress--done{% endif %}">{% if enamel_pending == 0 %}<span class="glyphicon glyphicon-ok" aria-hidden="true"></span>{% endif %}Esmalte: {{ detail.quantity - enamel_pending }}/{{ detail.quantity }}</span></small>
         </div>
         <label for="units_{{ detail.id }}">Unidades</label>
         <input id="units_{{ detail.id }}" class="form-control paint-work__number" type="number" name="units_{{ detail.id }}"
-          min="{{ -(detail.quantity - pending) if corrected else 0 }}" max="{{ pending }}" step="1"
+          min="{{ -(detail.quantity - pending) if corrected else 0 }}" max="{{ pending }}" step="1" inputmode="numeric"
           data-pending="{{ pending }}" value="{{ -original[detail.id].units_delta if corrected else '' }}">
       </div>
+    {% endfor %}
+      </div>
+    </section>
     {% else %}<p>No hay líneas pendientes para esta selección.</p>{% endfor %}
     {% if not corrected %}<button id="paint-work-select-all" type="button" class="btn btn-default">Seleccionar todas las pendientes</button>{% endif %}
 
@@ -66,7 +82,7 @@
     {% for reference in references %}
     <div class="paint-work__reference"><span class="paint-work__identity"><strong>{{ reference }}</strong><small>Formato habitual {{ reference.purchase_format_liters }} L</small></span>
       <label for="liters_{{ reference.id }}">{{ 'Ajuste de litros (+/−)' if corrected else 'Litros consumidos' }}</label>
-      <input id="liters_{{ reference.id }}" class="form-control paint-work__number" name="liters_{{ reference.id }}" type="number" step="0.001" {% if not corrected %}min="0"{% endif %} placeholder="0.000">
+      <input id="liters_{{ reference.id }}" class="form-control paint-work__number" name="liters_{{ reference.id }}" type="number" step="0.001" inputmode="decimal" {% if not corrected %}min="0"{% endif %} placeholder="0.000">
     </div>
     {% else %}<p>No hay referencias compatibles; vincula una pintura y comprueba su acabado antes de registrar la sesión.</p>{% endfor %}
     {% if previous %}<details><summary>Vincular consumos anteriores ({{ previous|length }})</summary>
