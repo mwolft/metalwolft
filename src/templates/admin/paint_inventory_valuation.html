@@ -8,14 +8,37 @@
   <p>{{ format_liters(balance.stock) }} L físicos · {{ format_liters(balance.unknown_liters) }} L sin valorar · {{ format_liters(balance.estimated_liters) }} L estimados</p>
   <p class="text-muted">Ninguna de estas operaciones modifica los litros. Registra el origen del coste en el motivo; no atribuyas a las existencias actuales costes históricos que no puedas acreditar.</p>
   <div class="mw-paint-valuation__forms">
-    <form method="post" action="{{ get_url('.value_stock', reference_id=reference.id) }}">
+    <form method="post" action="{{ get_url('.value_stock', reference_id=reference.id) }}" data-paint-calculator>
       <h2>Valorar litros sin coste</h2>
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="request_key" value="{{ request_key }}"><input type="hidden" name="mode" value="opening">
-      <label>Litros <input class="form-control" type="number" name="quantity_liters" min="0.001" max="{{ balance.unknown_liters }}" step="0.001" required></label>
-      <label>Valor total sin IVA deducible · € <input class="form-control" type="number" name="total_cost" min="0" step="0.01" required></label>
+      <label>Litros a valorar <input class="form-control" type="number" name="quantity_liters" min="0.001" max="{{ balance.unknown_liters }}" step="0.001" value="{{ request.form.get('quantity_liters', format_liters(balance.unknown_liters) if balance.unknown_liters > 0 else '') }}" required></label>
+      <fieldset class="mw-paint-valuation__input-mode">
+        <legend>Cómo calcular el valor</legend>
+        <label><input type="radio" name="valuation_input" value="container" {% if request.form.get('valuation_input', 'container') == 'container' %}checked{% endif %}> Precio por envase</label>
+        <label><input type="radio" name="valuation_input" value="direct" {% if request.form.get('valuation_input') == 'direct' %}checked{% endif %}> Valor total directo</label>
+      </fieldset>
+      <div data-valuation-container>
+        <label>Capacidad del envase
+          <select class="form-control" name="capacity_choice">
+            <option value="0.750" {% if request.form.get('capacity_choice') == '0.750' %}selected{% endif %}>750 ml</option>
+            <option value="1.000" {% if request.form.get('capacity_choice') == '1.000' %}selected{% endif %}>1 L</option>
+            <option value="4.000" {% if request.form.get('capacity_choice') == '4.000' %}selected{% endif %}>4 L</option>
+            <option value="other" {% if request.form.get('capacity_choice') == 'other' %}selected{% endif %}>Otro</option>
+          </select>
+        </label>
+        <label data-custom-capacity>Capacidad personalizada (L) <input class="form-control" type="number" name="custom_capacity_liters" min="0.001" step="0.001" value="{{ request.form.get('custom_capacity_liters', '') }}"></label>
+        <label>Precio del envase sin IVA deducible · € <input class="form-control" type="number" name="container_price" min="0" step="0.01" value="{{ request.form.get('container_price', '') }}"></label>
+      </div>
+      <div data-valuation-direct>
+        <label>Valor total sin IVA deducible · € <input class="form-control" type="number" name="total_cost" min="0" step="0.01" value="{{ request.form.get('total_cost', '') }}"></label>
+      </div>
+      <div class="mw-paint-valuation__preview" aria-live="polite">
+        <span>Coste por litro <strong data-unit-cost>Introduce un precio</strong></span>
+        <span>Valor total <strong data-total-cost>Introduce un precio</strong></span>
+      </div>
       <label>Origen del coste <select class="form-control" name="basis"><option value="accredited">Acreditado</option><option value="estimated">Estimado</option></select></label>
       <label>Motivo y documento o criterio <input class="form-control" name="reason" maxlength="255" required></label>
-      <button class="btn btn-primary" type="submit">Registrar valoración</button>
+      <button class="btn btn-primary" type="submit" {% if balance.unknown_liters <= 0 %}disabled{% endif %}>Registrar valoración</button>
     </form>
     <form method="post" action="{{ get_url('.value_stock', reference_id=reference.id) }}">
       <h2>Corregir valor</h2>

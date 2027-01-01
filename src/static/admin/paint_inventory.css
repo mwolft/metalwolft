@@ -13,6 +13,13 @@
 .mw-paint-valuation__forms h2 { font-size: 17px; margin: 0 0 10px; }
 .mw-paint-valuation__forms label { display: block; font-weight: 600; }
 .mw-paint-valuation__forms .form-control { margin: 4px 0 10px; font-weight: 400; }
+.mw-paint-valuation__forms [hidden] { display: none !important; }
+.mw-paint-valuation__input-mode { border: 0; margin: 0 0 8px; padding: 0; }
+.mw-paint-valuation__input-mode legend { border: 0; font-size: 13px; font-weight: 700; margin: 0 0 3px; }
+.mw-paint-valuation__input-mode label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; margin: 0 12px 4px 0; }
+.mw-paint-valuation__preview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; background: #f3f6f8; border: 1px solid #dce3e9; border-radius: 6px; margin: 4px 0 12px; padding: 8px; }
+.mw-paint-valuation__preview span { color: #52616b; font-size: 12px; }
+.mw-paint-valuation__preview strong { display: block; color: #193c59; font-size: 16px; overflow-wrap: anywhere; }
 #paint-price-chart { min-height: 150px; background: #f3f6f8; border: 1px solid #dce3e9; border-radius: 6px; }
 #paint-price-chart [data-price] { display: none; }
 #paint-price-chart svg { display: block; width: 100%; height: 150px; }
@@ -56,5 +63,6 @@
 }
 
 @media (max-width: 380px) {
+  .mw-paint-valuation__preview { grid-template-columns: minmax(0, 1fr); }
   .mw-paint-inventory__actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
