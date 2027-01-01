@@ -1096,12 +1096,30 @@ class PaintInventoryAdminView(PaintSpanishViewMixin, BaseView):
             .group_by(PaintReference.id)
             .order_by(PaintReference.brand_range, PaintReference.color_name, PaintReference.id)
         ).all()
+        swatches = {}
+        if rows:
+            links = db.session.execute(
+                db.select(PaintColorLink).where(
+                    PaintColorLink.reference_id.in_([reference.id for reference, _, _ in rows])
+                ).order_by(PaintColorLink.id)
+            ).scalars()
+            for link in links:
+                swatch = _PRODUCTION_QUEUE_COLOR_SWATCHES.get(link.commercial_color_code)
+                if swatch and link.reference_id not in swatches:
+                    swatches[link.reference_id] = swatch
         return self.render('admin/paint_inventory.html', format_liters=_format_paint_liters, rows=[
             {
                 'reference': reference,
                 'stock': Decimal(stock).quantize(Decimal('0.001')),
                 'status': 'Agotado' if not stock else 'Stock bajo' if stock <= reference.minimum_stock_liters else 'Disponible',
                 'movement_count': movement_count,
+                'swatch': swatches.get(reference.id),
+                'category_filter': paint_category(reference.category),
+                'is_spray': any(
+                    token in str(value or '').casefold()
+                    for value in (reference.category, reference.paint_type)
+                    for token in ('spray', 'aerosol')
+                ),
             }
             for reference, stock, movement_count in rows
         ])
