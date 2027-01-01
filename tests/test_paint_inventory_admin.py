@@ -332,6 +332,57 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.assertIn(b'Test supplier', history.data)
         self.assertEqual(paint_stock_liters(db.session, self.reference_id), Decimal("4.000"))
 
+    def test_opening_calculator_recomputes_client_total_and_preserves_liters(self):
+        self.assertEqual(self.post("initial", {"quantity_liters": "2.000"})[0].status_code, 302)
+        path, hidden = self.form("valoracion")
+        html = self.client.get(path, headers=self.headers).get_data(as_text=True)
+        self.assertIn('name="quantity_liters" min="0.001" max="2.000" step="0.001" value="2"', html)
+        self.assertIn('data-paint-calculator', html)
+        response = self.client.post(path, headers=self.headers, data={
+            **hidden, "mode": "opening", "valuation_input": "container",
+            "quantity_liters": "1.500", "capacity_choice": "0.750",
+            "container_price": "12.30", "total_cost": "0.01",
+            "basis": "accredited", "reason": "Synthetic documented invoice",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(paint_stock_liters(db.session, self.reference_id), Decimal("2.000"))
+        balance = valuation_balance(db.session, self.reference_id)
+        self.assertEqual((balance["unknown_liters"], balance["known_value"]),
+                         (Decimal("0.500"), Decimal("24.600000")))
+        duplicate = self.client.post(path, headers=self.headers, data={
+            **hidden, "mode": "opening", "valuation_input": "container",
+            "quantity_liters": "1.500", "capacity_choice": "0.750", "container_price": "12.30",
+            "basis": "accredited", "reason": "Synthetic documented invoice",
+        })
+        self.assertEqual(duplicate.status_code, 302)
+        self.assertEqual(valuation_balance(db.session, self.reference_id)["known_value"], Decimal("24.600000"))
+
+    def test_custom_container_and_direct_total_remain_available(self):
+        self.assertEqual(self.post("initial", {"quantity_liters": "2.000"})[0].status_code, 302)
+        path, hidden = self.form("valoracion")
+        invalid = self.client.post(path, headers=self.headers, data={
+            **hidden, "mode": "opening", "valuation_input": "container",
+            "quantity_liters": "0.500", "capacity_choice": "9.000", "container_price": "10.00",
+            "basis": "estimated", "reason": "Synthetic estimate",
+        })
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(valuation_balance(db.session, self.reference_id)["unknown_liters"], Decimal("2.000"))
+        custom, _ = self.post("valoracion", {
+            "mode": "opening", "valuation_input": "container", "quantity_liters": "0.500",
+            "capacity_choice": "other", "custom_capacity_liters": "2.500", "container_price": "10.00",
+            "basis": "estimated", "reason": "Synthetic quotation",
+        })
+        self.assertEqual(custom.status_code, 302)
+        direct, _ = self.post("valoracion", {
+            "mode": "opening", "valuation_input": "direct", "quantity_liters": "0.500",
+            "total_cost": "7.25", "capacity_choice": "other", "custom_capacity_liters": "0",
+            "container_price": "999.99", "basis": "accredited", "reason": "Synthetic invoice",
+        })
+        self.assertEqual(direct.status_code, 302)
+        balance = valuation_balance(db.session, self.reference_id)
+        self.assertEqual((balance["unknown_liters"], balance["known_value"]),
+                         (Decimal("1.000"), Decimal("9.250000")))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from api.models import db, PaintMovement, PaintReference, PaintValuationEntry  # noqa: E402
 from api.paint_inventory import record_paint_movement, record_paint_purchase, paint_stock_liters  # noqa: E402
 from api.paint_valuation import (  # noqa: E402
-    accredit_estimate, purchase_prices, record_stock_valuation, record_value_correction,
+    accredit_estimate, container_valuation_cost, purchase_prices, record_stock_valuation, record_value_correction,
     valuation_balance,
 )
 
@@ -50,6 +50,21 @@ class PaintValuationTest(unittest.TestCase):
             db.session, reference_id=self.reference_id, movement_type=kind,
             quantity_liters=amount, reason="Synthetic", acquisition_cost=cost,
         )
+
+    def test_container_cost_decimal_and_half_up_rounding(self):
+        self.assertEqual(
+            container_valuation_cost("1.500", "0.750", "12.30"),
+            (Decimal("16.400000"), Decimal("24.60")),
+        )
+        self.assertEqual(
+            container_valuation_cost("1.000", "4.000", "0.10"),
+            (Decimal("0.025000"), Decimal("0.03")),
+        )
+        for quantity, capacity, price in (("0", "1.000", "5.00"), ("1.000", "0", "5.00"),
+                                          ("1.000", "1.000", "-1.00"), ("1.000", "1.000", "1.001"),
+                                          ("0.001", "4.000", "0.01")):
+            with self.assertRaises(ValueError):
+                container_valuation_cost(quantity, capacity, price)
 
     def test_opening_does_not_add_liters_and_unknown_is_not_zero_cost(self):
         self.movement("initial", "10.000")

@@ -50,7 +50,7 @@ from .models import (
 )
 from api.paint_inventory import paint_stock_liters, paint_stocks_liters, record_paint_movement, record_paint_purchase, record_paint_count
 from api.paint_valuation import (
-    accredit_estimate, purchase_prices, record_stock_valuation, record_value_correction,
+    accredit_estimate, container_valuation_cost, purchase_prices, record_stock_valuation, record_value_correction,
     valuation_balance, valuation_balances,
 )
 from api.paint_forecast import DEFAULT_LITERS_PER_UNIT, forecast_paint, paint_category
@@ -1274,10 +1274,27 @@ class PaintInventoryAdminView(PaintSpanishViewMixin, BaseView):
             try:
                 mode = request.form.get('mode')
                 if mode == 'opening':
+                    valuation_input = request.form.get('valuation_input', 'direct')
+                    if valuation_input == 'container':
+                        capacity_choice = request.form.get('capacity_choice')
+                        if capacity_choice == 'other':
+                            capacity = request.form.get('custom_capacity_liters')
+                        elif capacity_choice in {'0.750', '1.000', '4.000'}:
+                            capacity = capacity_choice
+                        else:
+                            raise ValueError('Invalid container capacity.')
+                        _, total_cost = container_valuation_cost(
+                            request.form.get('quantity_liters'), capacity,
+                            request.form.get('container_price'),
+                        )
+                    elif valuation_input == 'direct':
+                        total_cost = request.form.get('total_cost')
+                    else:
+                        raise ValueError('Invalid valuation input mode.')
                     record_stock_valuation(
                         db.session, reference_id=reference_id,
                         quantity_liters=request.form.get('quantity_liters'),
-                        total_cost=request.form.get('total_cost'),
+                        total_cost=total_cost,
                         basis=request.form.get('basis'), reason=request.form.get('reason'),
                         request_key=request_key,
                     )

@@ -10,10 +10,24 @@ from api.paint_inventory import LITER, _decimal, paint_stock_liters
 
 VALUE = Decimal("0.000001")
 ZERO = Decimal("0")
+CENT = Decimal("0.01")
 
 
 def _rounded(value, places=VALUE):
     return value.quantize(places, rounding=ROUND_HALF_UP)
+
+
+def container_valuation_cost(quantity_liters, capacity_liters, container_price):
+    """Return unit and total cost from an ex-deductible-VAT container price."""
+    quantity = _decimal(quantity_liters)
+    capacity = _decimal(capacity_liters)
+    price = _decimal(container_price, places=CENT)
+    if quantity <= 0 or capacity <= 0 or price < 0:
+        raise ValueError("Invalid paint valuation quantity, capacity or price.")
+    total = _rounded(quantity * price / capacity, CENT)
+    if price > 0 and total == 0:
+        raise ValueError("The calculated total is smaller than one cent.")
+    return _rounded(price / capacity), total
 
 
 def valuation_balance(session, reference_id, *, stock=None):
