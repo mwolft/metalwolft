@@ -24,13 +24,13 @@
   <h1>Sesiones de pintura</h1>
   <form method="get" class="paint-work__filters" aria-label="Filtrar trabajos">
     <label for="treatment">Tratamiento</label>
-    <select id="treatment" name="treatment" class="form-control" onchange="this.form.submit()">
+    <select id="treatment" name="treatment" class="form-control">
       <option value="primer"{% if treatment == 'primer' %} selected{% endif %}>Imprimación</option>
       <option value="enamel"{% if treatment == 'enamel' %} selected{% endif %}>Esmalte</option>
     </select>
     {% if treatment == 'enamel' %}
     <label for="color">Color comercial</label>
-    <select id="color" name="color" class="form-control" onchange="this.form.submit()">
+    <select id="color" name="color" class="form-control">
       <option value=""{% if not color %} selected{% endif %}>Todos los colores</option>
       {% for code in colors %}<option value="{{ code }}"{% if code == color %} selected{% endif %}>{{ code }}</option>{% endfor %}
     </select>
@@ -59,7 +59,7 @@
           data-pending="{{ pending }}" value="{{ -original[detail.id].units_delta if corrected else '' }}">
       </div>
     {% else %}<p>No hay líneas pendientes para esta selección.</p>{% endfor %}
-    {% if not corrected %}<button type="button" class="btn btn-default" onclick="document.querySelectorAll('.paint-work__number').forEach(function(input){input.value=input.dataset.pending})">Seleccionar todas las pendientes</button>{% endif %}
+    {% if not corrected %}<button id="paint-work-select-all" type="button" class="btn btn-default">Seleccionar todas las pendientes</button>{% endif %}
 
     <h2>Consumo real de la sesión</h2>
     <p class="text-muted">Indica litros nuevos por referencia o vincula movimientos ya registrados. La vinculación no vuelve a descontar stock.</p>
@@ -83,4 +83,8 @@
     </p>{% else %}<p>Aún no hay sesiones.</p>{% endfor %}
   </section>
 </main>
+{% endblock %}
+{% block tail_js %}
+{{ super() }}
+<script src="{{ url_for('static', filename='admin/paint_work_sessions.js') }}"></script>
 {% endblock %}

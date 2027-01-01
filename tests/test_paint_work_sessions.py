@@ -199,6 +199,9 @@ class PaintWorkSessionTest(unittest.TestCase):
         headers = {"Authorization": f"Basic {basic}"}
         page = self.client.get("/admin/paintwork/?treatment=enamel", headers=headers)
         self.assertEqual(page.status_code, 200)
+        self.assertIn(b'/static/admin/paint_work_sessions.js', page.data)
+        self.assertNotIn(b'onchange="this.form.submit()"', page.data)
+        self.assertNotIn(b'onclick=', page.data)
         self.assertIn(f'name="units_{first.id}"'.encode(), page.data)
         self.assertIn(f'name="units_{second.id}"'.encode(), page.data)
         self.assertIn(b'Selecciona un color comercial', page.data)
