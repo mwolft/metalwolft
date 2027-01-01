@@ -205,6 +205,12 @@ class PaintWorkSessionTest(unittest.TestCase):
         self.assertIn(f'name="units_{first.id}"'.encode(), page.data)
         self.assertIn(f'name="units_{second.id}"'.encode(), page.data)
         self.assertIn(b'Selecciona un color comercial', page.data)
+        self.assertEqual(page.data.count(b'TEST-1'), 1)
+        self.assertIn(b'6 rejas', page.data)
+        self.assertIn(b'Blanco satinado', page.data)
+        self.assertIn(b'Negro satinado', page.data)
+        self.assertEqual(page.data.count(b'glyphicon-ok'), 2)
+        self.assertIn(b'inputmode="numeric"', page.data)
         selected = self.client.get('/admin/paintwork/?treatment=enamel&color=satinado_negro', headers=headers)
         self.assertEqual(selected.status_code, 200)
         self.assertNotIn(f'name="units_{first.id}"'.encode(), selected.data)
@@ -234,6 +240,9 @@ class PaintWorkSessionTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"Imprimaci", page.data)
         self.assertIn(f'name="units_{self.details[0].id}"'.encode(), page.data)
+        self.assertIn(b'inputmode="decimal"', page.data)
+        self.assertEqual(page.data.count(b'TEST-1'), 1)
+        self.assertEqual(page.data.count(b'TEST-2'), 1)
         key = re.search(rb'name="request_key" value="([^"]+)"', page.data).group(1).decode()
         payload = {"treatment": "primer", "request_key": key, "note": "Trabajo de prueba",
                    f"units_{self.details[0].id}": "1", f"liters_{self.primer.id}": "0.600"}
@@ -244,6 +253,14 @@ class PaintWorkSessionTest(unittest.TestCase):
         accepted = self.client.post("/admin/paintwork/", headers=headers, data=payload)
         self.assertEqual(accepted.status_code, 302)
         self.assertEqual(PaintWorkSession.query.count(), 1)
+
+    def test_unknown_historical_color_remains_visible(self):
+        self.details[0].color = 'historic_black'
+        db.session.commit()
+        basic = base64.b64encode(b"paint-test-admin:paint-test-password").decode("ascii")
+        page = self.client.get('/admin/paintwork/', headers={"Authorization": f"Basic {basic}"})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'historic_black', page.data)
 
     def test_concurrent_progress_cannot_exceed_line_quantity(self):
         if db.engine.dialect.name != "postgresql":

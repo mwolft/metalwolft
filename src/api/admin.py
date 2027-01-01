@@ -1266,6 +1266,20 @@ class PaintWorkSessionAdminView(PaintSpanishViewMixin, BaseView):
             rows = [(order, detail, primer, enamel) for order, detail, primer, enamel in pending
                     if (primer if treatment == 'primer' else enamel) > 0
                     and (treatment == 'primer' or not color or str(detail.color or '').strip() == color)]
+        order_groups = {}
+        color_labels = {}
+        for row in rows:
+            order, detail, _, _ = row
+            group = order_groups.setdefault(order.id, {'order': order, 'rows': [], 'units': 0})
+            group['rows'].append(row)
+            group['units'] += detail.quantity
+            code = str(detail.color or '').strip()
+            rule = CONFIGURATOR_COLORS.get(code)
+            if rule:
+                finish = 'satinado' if code.startswith('satinado_') else 'forja' if code.startswith('forja_') else rule['finish_label'].lower()
+                color_labels[detail.id] = f"{rule['name']} {finish}"
+            else:
+                color_labels[detail.id] = code or 'Color sin asignar'
         references = [reference for reference in db.session.execute(
             db.select(PaintReference).where(PaintReference.is_active.is_(True))
             .order_by(PaintReference.brand_range, PaintReference.color_name)
@@ -1281,7 +1295,8 @@ class PaintWorkSessionAdminView(PaintSpanishViewMixin, BaseView):
         history = db.session.execute(db.select(PaintWorkSession)
             .order_by(PaintWorkSession.id.desc()).limit(20)).scalars().all()
         return self.render('admin/paint_work_sessions.html', treatment=treatment,
-            color=color, colors=colors, rows=rows, original=original,
+            color=color, colors=colors, order_groups=list(order_groups.values()),
+            color_labels=color_labels, original=original,
             references=references, previous=previous, history=history,
             corrected=corrected, csrf_token=issue_admin_csrf_token(),
             request_key=secrets.token_urlsafe(32), status=status), status
