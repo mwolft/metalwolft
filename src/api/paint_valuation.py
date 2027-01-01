@@ -5,7 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import func, select
 
 from api.models import PaintMovement, PaintReference, PaintValuationEntry
-from api.paint_inventory import LITER, _decimal, paint_stock_liters
+from api.paint_inventory import LITER, _decimal, paint_stock_liters, paint_stocks_liters
 
 
 VALUE = Decimal("0.000001")
@@ -229,3 +229,47 @@ def purchase_prices(session, reference_id):
         (movement, _rounded(Decimal(movement.acquisition_cost) / Decimal(movement.quantity_liters)))
         for movement in purchases
     ]
+
+
+def reference_price_summaries(session, reference_ids):
+    """Fetch two priced purchases and valuation fallback per listed reference in bulk."""
+    ids = tuple(reference_ids)
+    if not ids:
+        return {}
+    ranked = select(
+        PaintMovement.reference_id.label("reference_id"),
+        PaintMovement.acquisition_cost.label("cost"),
+        PaintMovement.quantity_liters.label("liters"),
+        PaintMovement.occurred_at.label("occurred_at"),
+        func.row_number().over(
+            partition_by=PaintMovement.reference_id,
+            order_by=(PaintMovement.occurred_at.desc(), PaintMovement.id.desc()),
+        ).label("position"),
+    ).where(
+        PaintMovement.reference_id.in_(ids),
+        PaintMovement.movement_type == "purchase",
+        PaintMovement.acquisition_cost.is_not(None),
+    ).subquery()
+    purchases = {}
+    for row in session.execute(select(ranked).where(ranked.c.position <= 2)):
+        purchases.setdefault(row.reference_id, {})[row.position] = (
+            _rounded(Decimal(row.cost) / Decimal(row.liters)), row.occurred_at,
+        )
+    stocks = paint_stocks_liters(session, ids)
+    balances = valuation_balances(session, {reference_id: stocks.get(reference_id, ZERO) for reference_id in ids})
+    summaries = {}
+    for reference_id in ids:
+        prices = purchases.get(reference_id, {})
+        latest = prices.get(1)
+        previous = prices.get(2)
+        change = None
+        if latest and previous and previous[0] != 0:
+            change = (latest[0] / previous[0] - 1) * 100
+        summaries[reference_id] = {
+            "unit_price": latest[0] if latest else balances[reference_id]["average_cost"],
+            "last_purchase_at": latest[1] if latest else None,
+            "change_percent": change,
+            "source": "purchase" if latest else "valuation" if balances[reference_id]["average_cost"] is not None else "unknown",
+            "balance": balances[reference_id],
+        }
+    return summaries

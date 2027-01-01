@@ -7,12 +7,12 @@ import calendar
 import gettext
 from datetime import date
 from collections.abc import Mapping
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from io import BytesIO
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-from flask import abort, request, Response, current_app, send_file, flash, redirect, session, url_for, render_template, jsonify, has_request_context
+from flask import abort, request, Response, current_app, send_file, flash, redirect, session, url_for, render_template, jsonify, has_request_context, g
 from flask_admin import Admin, AdminIndexView, BaseView, expose
 from flask_admin import translations as admin_translations
 from flask_admin.actions import action
@@ -50,7 +50,7 @@ from .models import (
 )
 from api.paint_inventory import paint_stock_liters, paint_stocks_liters, record_paint_movement, record_paint_purchase, record_paint_count
 from api.paint_valuation import (
-    accredit_estimate, container_valuation_cost, purchase_prices, record_stock_valuation, record_value_correction,
+    accredit_estimate, container_valuation_cost, purchase_prices, record_stock_valuation, record_value_correction, reference_price_summaries,
     valuation_balance, valuation_balances,
 )
 from api.paint_forecast import DEFAULT_LITERS_PER_UNIT, forecast_paint, paint_category
@@ -1016,16 +1016,72 @@ class PaintConsumptionConfigAdminView(PaintSpanishViewMixin, SafeModelView):
     }
 
 
+def _paint_reference_format(view, context, model, name):
+    liters = getattr(model, name)
+    formatted = _format_paint_liters(liters)
+    if liters >= Decimal('100'):
+        return Markup(f'{formatted} <small class="mw-paint-price__warning" title="El formato está almacenado en litros; comprueba si querías introducir mililitros.">Revisar unidad</small>')
+    return formatted
+
+
+def _paint_reference_price(view, context, model, name):
+    summary = getattr(g, 'paint_reference_prices', {}).get(model.id)
+    if not summary or summary['unit_price'] is None:
+        return Markup('<span class="mw-paint-price__muted">Sin precio conocido</span>')
+    unit_price = Decimal(summary['unit_price'])
+    unit = f'{unit_price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):.2f}'.replace('.', ',')
+    parts = []
+    if model.purchase_format_liters >= Decimal('100'):
+        parts.append('<span class="mw-paint-price__warning">Precio por envase pendiente de revisar unidad</span>')
+    else:
+        equivalent = (unit_price * model.purchase_format_liters).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        parts.append(f'<strong>{equivalent:.2f} € / formato</strong>'.replace('.', ','))
+    parts.append(f'<span>{unit} € / L</span>')
+    if summary['source'] == 'purchase':
+        purchased_at = summary['last_purchase_at']
+        from zoneinfo import ZoneInfo
+        purchased_at = purchased_at.replace(tzinfo=timezone.utc) if purchased_at.tzinfo is None else purchased_at
+        parts.append(f'<small>Última compra: {purchased_at.astimezone(ZoneInfo("Europe/Madrid")):%d/%m/%Y}</small>')
+    else:
+        balance = summary['balance']
+        if balance['accredited_liters'] and balance['estimated_liters']:
+            source = 'mixta (acreditada y estimada)'
+        elif balance['estimated_liters']:
+            source = 'estimada'
+        else:
+            source = 'acreditada'
+        suffix = ' · parcial' if balance['unknown_liters'] else ''
+        parts.append(f'<small>Referencia provisional {source}{suffix}</small>')
+    return Markup('<span class="mw-paint-price">' + ''.join(parts) + '</span>')
+
+
+def _paint_reference_change(view, context, model, name):
+    summary = getattr(g, 'paint_reference_prices', {}).get(model.id)
+    change = summary['change_percent'] if summary else None
+    if change is None:
+        return Markup('<span class="mw-paint-price__muted">—</span>')
+    if change == 0:
+        return Markup('<span class="mw-paint-price__muted">0,00 %</span>')
+    magnitude = abs(change).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    displayed = f'{magnitude:.2f}'.replace('.', ',') if magnitude else '&lt;0,01'
+    direction = 'up' if change > 0 else 'down'
+    sign = '+' if change > 0 else '−'
+    return Markup(f'<span class="mw-paint-price__change mw-paint-price__change--{direction}">{sign}{displayed} %</span>')
+
+
 class PaintReferenceAdminView(PaintSpanishViewMixin, SafeModelView):
     can_delete = False
     form_base_class = PaintSpanishForm
+    extra_css = ['/static/admin/paint_reference_prices.css']
     column_extra_row_actions = [
         EndpointLinkRowAction('glyphicon glyphicon-duplicate', '.create_view',
                               title='Duplicar pintura', id_arg='duplicate_id'),
     ]
-    column_list = ("id", "brand_range", "color_name", "ral_code", "finish", "texture", "paint_type", "category", "purchase_format_liters", "minimum_stock_liters", "supplier", "is_active")
+    column_list = ("id", "brand_range", "color_name", "ral_code", "finish", "texture", "paint_type", "category", "purchase_format_liters", "purchase_price", "price_change", "minimum_stock_liters", "supplier", "is_active")
     column_formatters = {
-        'purchase_format_liters': lambda view, context, model, name: _format_paint_liters(getattr(model, name)),
+        'purchase_format_liters': _paint_reference_format,
+        'purchase_price': _paint_reference_price,
+        'price_change': _paint_reference_change,
         'minimum_stock_liters': lambda view, context, model, name: _format_paint_liters(getattr(model, name)),
     }
     column_labels = {
@@ -1033,6 +1089,7 @@ class PaintReferenceAdminView(PaintSpanishViewMixin, SafeModelView):
         'ral_code': 'Código RAL', 'finish': 'Acabado', 'texture': 'Textura',
         'paint_type': 'Tipo de pintura', 'category': 'Categoría',
         'purchase_format_liters': 'Formato de compra (L)',
+        'purchase_price': 'Precio compra sin IVA', 'price_change': 'Variación',
         'minimum_stock_liters': 'Stock mínimo (L)', 'supplier': 'Proveedor',
         'notes': 'Observaciones', 'is_active': 'Activa',
     }
@@ -1041,6 +1098,12 @@ class PaintReferenceAdminView(PaintSpanishViewMixin, SafeModelView):
         "purchase_format_liters": {"validators": [validators.NumberRange(min=Decimal("0.001"), message='Introduce un formato de compra mayor que cero.')]},
         "minimum_stock_liters": {"validators": [validators.NumberRange(min=Decimal("0"), message='El stock mínimo no puede ser negativo.')]},
     }
+
+    def get_list(self, page, sort_column, sort_desc, search, filters, execute=True, page_size=None):
+        count, models = super().get_list(page, sort_column, sort_desc, search, filters, execute, page_size)
+        if execute:
+            g.paint_reference_prices = reference_price_summaries(db.session, (model.id for model in models))
+        return count, models
 
     def create_form(self, obj=None):
         form = super().create_form(obj)
