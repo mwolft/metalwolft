@@ -436,11 +436,18 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertLessEqual(len(statements), 3)
         html = response.get_data(as_text=True)
-        for expected in ("Precio compra sin IVA", "Variación", "30,00 € / formato",
-                         "+20,00 %", "−25,00 %", "Última compra:",
+        for expected in ("Pintura", "Envase", "€/L", "Var.", "30,00 €", "2,5 L",
+                         "12,00 €/L", "+20,00 %", "−25,00 %", "Compra:",
                          "Referencia provisional estimada", "Referencia provisional acreditada",
                          "Sin precio conocido", "Revisar unidad"):
             self.assertIn(expected, html)
+        self.assertEqual(PaintReferenceAdminView.column_list[:4],
+                         ('color_name', 'purchase_price', 'unit_price', 'price_change'))
+        self.assertLess(html.index('col-color_name'), html.index('col-purchase_price'))
+        self.assertLess(html.index('col-purchase_price'), html.index('col-unit_price'))
+        self.assertLess(html.index('col-unit_price'), html.index('col-price_change'))
+        self.assertIn('<small>Synthetic</small>', html)
+        self.assertIn('Duplicar pintura', html)
         self.assertIn('mw-paint-price__change--up', html)
         self.assertIn('mw-paint-price__change--down', html)
         self.assertNotIn('7500,00 € / formato', html)
