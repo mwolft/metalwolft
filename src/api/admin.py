@@ -1024,24 +1024,42 @@ def _paint_reference_format(view, context, model, name):
     return formatted
 
 
+def _paint_reference_identity(view, context, model, name):
+    return Markup(
+        f'<span class="mw-paint-name"><strong>{escape(model.color_name)}</strong>'
+        f'<small>{escape(model.brand_range)}</small></span>'
+    )
+
+
 def _paint_reference_price(view, context, model, name):
     summary = getattr(g, 'paint_reference_prices', {}).get(model.id)
     if not summary or summary['unit_price'] is None:
         return Markup('<span class="mw-paint-price__muted">Sin precio conocido</span>')
     unit_price = Decimal(summary['unit_price'])
-    unit = f'{unit_price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):.2f}'.replace('.', ',')
-    parts = []
     if model.purchase_format_liters >= Decimal('100'):
-        parts.append('<span class="mw-paint-price__warning">Precio por envase pendiente de revisar unidad</span>')
-    else:
-        equivalent = (unit_price * model.purchase_format_liters).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-        parts.append(f'<strong>{equivalent:.2f} € / formato</strong>'.replace('.', ','))
-    parts.append(f'<span>{unit} € / L</span>')
+        return Markup('<span class="mw-paint-price__warning">Revisar unidad</span>')
+    equivalent = (unit_price * model.purchase_format_liters).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    capacity = (
+        f'{model.purchase_format_liters * 1000:.0f} ml'
+        if model.purchase_format_liters < 1
+        else f'{_format_paint_liters(model.purchase_format_liters).replace(".", ",")} L'
+    )
+    formatted_equivalent = f'{equivalent:.2f}'.replace('.', ',')
+    return Markup(f'<span class="mw-paint-price"><strong>{formatted_equivalent} €</strong><small>{capacity}</small></span>')
+
+
+def _paint_reference_unit_price(view, context, model, name):
+    summary = getattr(g, 'paint_reference_prices', {}).get(model.id)
+    if not summary or summary['unit_price'] is None:
+        return Markup('<span class="mw-paint-price__muted">—</span>')
+    unit_price = Decimal(summary['unit_price'])
+    unit = f'{unit_price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):.2f}'.replace('.', ',')
+    parts = [f'<strong>{unit} €/L</strong>']
     if summary['source'] == 'purchase':
         purchased_at = summary['last_purchase_at']
         from zoneinfo import ZoneInfo
         purchased_at = purchased_at.replace(tzinfo=timezone.utc) if purchased_at.tzinfo is None else purchased_at
-        parts.append(f'<small>Última compra: {purchased_at.astimezone(ZoneInfo("Europe/Madrid")):%d/%m/%Y}</small>')
+        parts.append(f'<small>Compra: {purchased_at.astimezone(ZoneInfo("Europe/Madrid")):%d/%m/%Y}</small>')
     else:
         balance = summary['balance']
         if balance['accredited_liters'] and balance['estimated_liters']:
@@ -1077,10 +1095,12 @@ class PaintReferenceAdminView(PaintSpanishViewMixin, SafeModelView):
         EndpointLinkRowAction('glyphicon glyphicon-duplicate', '.create_view',
                               title='Duplicar pintura', id_arg='duplicate_id'),
     ]
-    column_list = ("id", "brand_range", "color_name", "ral_code", "finish", "texture", "paint_type", "category", "purchase_format_liters", "purchase_price", "price_change", "minimum_stock_liters", "supplier", "is_active")
+    column_list = ("color_name", "purchase_price", "unit_price", "price_change", "brand_range", "ral_code", "finish", "texture", "paint_type", "category", "purchase_format_liters", "minimum_stock_liters", "supplier", "is_active", "id")
     column_formatters = {
+        'color_name': _paint_reference_identity,
         'purchase_format_liters': _paint_reference_format,
         'purchase_price': _paint_reference_price,
+        'unit_price': _paint_reference_unit_price,
         'price_change': _paint_reference_change,
         'minimum_stock_liters': lambda view, context, model, name: _format_paint_liters(getattr(model, name)),
     }
@@ -1089,7 +1109,7 @@ class PaintReferenceAdminView(PaintSpanishViewMixin, SafeModelView):
         'ral_code': 'Código RAL', 'finish': 'Acabado', 'texture': 'Textura',
         'paint_type': 'Tipo de pintura', 'category': 'Categoría',
         'purchase_format_liters': 'Formato de compra (L)',
-        'purchase_price': 'Precio compra sin IVA', 'price_change': 'Variación',
+        'purchase_price': 'Precio compra sin IVA', 'unit_price': 'Precio por litro', 'price_change': 'Variación',
         'minimum_stock_liters': 'Stock mínimo (L)', 'supplier': 'Proveedor',
         'notes': 'Observaciones', 'is_active': 'Activa',
     }
@@ -1098,6 +1118,11 @@ class PaintReferenceAdminView(PaintSpanishViewMixin, SafeModelView):
         "purchase_format_liters": {"validators": [validators.NumberRange(min=Decimal("0.001"), message='Introduce un formato de compra mayor que cero.')]},
         "minimum_stock_liters": {"validators": [validators.NumberRange(min=Decimal("0"), message='El stock mínimo no puede ser negativo.')]},
     }
+
+    def get_list_columns(self):
+        short_labels = {'color_name': 'Pintura', 'purchase_price': 'Envase',
+                        'unit_price': '€/L', 'price_change': 'Var.', 'id': 'ID'}
+        return [(column, short_labels.get(column, label)) for column, label in super().get_list_columns()]
 
     def get_list(self, page, sort_column, sort_desc, search, filters, execute=True, page_size=None):
         count, models = super().get_list(page, sort_column, sort_desc, search, filters, execute, page_size)
