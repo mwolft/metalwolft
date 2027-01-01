@@ -17,8 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from api.admin import PaintColorLinkAdminView, PaintConsumptionConfigAdminView, PaintInventoryAdminView, PaintReferenceAdminView  # noqa: E402
 from api.admin_csrf import submitted_admin_csrf_token, valid_admin_csrf_token  # noqa: E402
-from api.models import db, PaintColorLink, PaintConsumptionConfig, PaintMovement, PaintReference  # noqa: E402
+from api.models import db, PaintColorLink, PaintConsumptionConfig, PaintMovement, PaintReference, PaintValuationEntry  # noqa: E402
 from api.paint_inventory import paint_stock_liters  # noqa: E402
+from api.paint_valuation import valuation_balance  # noqa: E402
 
 
 class PaintInventoryAdminTest(unittest.TestCase):
@@ -302,6 +303,34 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.assertEqual(retry.status_code, 302)
         self.assertEqual(db.session.query(PaintMovement).count(), 1)
         self.assertEqual(paint_stock_liters(db.session, self.reference_id), Decimal("2.500"))
+
+    def test_purchase_price_and_opening_valuation_admin_flow(self):
+        self.assertEqual(self.post("initial", {"quantity_liters": "2.000"})[0].status_code, 302)
+        path, hidden = self.form("valoracion")
+        without_csrf = self.client.post(path, headers=self.headers, data={
+            "mode": "opening", "quantity_liters": "1.000", "total_cost": "6.00",
+            "basis": "estimated", "reason": "Synthetic estimate", "request_key": hidden["request_key"],
+        })
+        self.assertEqual(without_csrf.status_code, 400)
+        self.assertEqual(db.session.query(PaintValuationEntry).count(), 1)
+        response = self.client.post(path, headers=self.headers, data={
+            **hidden, "mode": "opening", "quantity_liters": "1.000", "total_cost": "6.00",
+            "basis": "estimated", "reason": "Synthetic estimate",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(valuation_balance(db.session, self.reference_id)["unknown_liters"], Decimal("1.000"))
+        purchase, _ = self.post("purchase", {
+            "bottle_count": "1", "capacity_liters": "2.000", "acquisition_cost": "12.00",
+            "purchase_supplier": "Test supplier", "purchase_invoice_number": "S-42",
+        })
+        self.assertEqual(purchase.status_code, 302)
+        listing = self.client.get('/admin/paintinventory/', headers=self.headers)
+        self.assertIn(b'Valor parcial', listing.data)
+        self.assertIn(b'6.0000', listing.data)
+        history = self.client.get(f"/admin/paintinventory/{self.reference_id}/historico/", headers=self.headers)
+        self.assertIn(b'paint-price-chart', history.data)
+        self.assertIn(b'Test supplier', history.data)
+        self.assertEqual(paint_stock_liters(db.session, self.reference_id), Decimal("4.000"))
 
 
 if __name__ == "__main__":

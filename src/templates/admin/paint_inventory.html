@@ -4,6 +4,12 @@
 <section class="container-fluid mw-paint-inventory">
   <h1>Stock de pinturas</h1>
   <p class="text-muted">Existencias en litros. El saldo se calcula a partir de los movimientos registrados.</p>
+  <div class="mw-paint-inventory__economics" aria-label="Resumen económico de pinturas">
+    <div><span>Valor conocido del inventario</span><strong>{{ '%.2f'|format(inventory_value) }} €</strong><small>{% if unknown_liters %}Parcial: {{ format_liters(unknown_liters) }} L sin valorar{% else %}Existencias valoradas{% endif %}{% if estimated_value %} · {{ '%.2f'|format(estimated_value) }} € estimados{% endif %}</small></div>
+    <div><span>Compras del mes</span><strong>{{ '%.2f'|format(monthly.purchases) }} €</strong><small>{% if monthly.unpriced_purchases %}Parcial: {{ monthly.unpriced_purchases }} compra(s) sin coste{% else %}Importes registrados sin IVA deducible{% endif %}</small></div>
+    <div><span>Consumos del mes</span><strong>{{ '%.2f'|format(monthly.consumption) }} €</strong><small>{% if monthly.unpriced_consumption %}Valor parcial: hay salidas sin valorar{% else %}Valor registrado{% endif %}</small></div>
+    <div><span>Pérdidas del mes</span><strong>{{ '%.2f'|format(monthly.loss) }} €</strong><small>{% if monthly.unpriced_loss %}Valor parcial: hay salidas sin valorar{% else %}Valor registrado{% endif %}</small></div>
+  </div>
   <div class="mw-paint-inventory__toolbar">
     <label for="paint-inventory-search">Buscar pintura</label>
     <input id="paint-inventory-search" class="form-control" type="search" placeholder="Marca, color, RAL o acabado" autocomplete="off">
@@ -34,6 +40,11 @@
         <button type="button" class="mw-paint-inventory__favorite" aria-label="Marcar {{ row.reference.color_name }} como favorita" aria-pressed="false" title="Marcar como favorita"><span class="glyphicon glyphicon-star-empty" aria-hidden="true"></span></button>
       </div>
       <div class="mw-paint-inventory__stock"><strong>{{ format_liters(row.stock) }} L</strong><span>mín. {{ format_liters(row.reference.minimum_stock_liters) }} L</span><span class="mw-paint-inventory__status mw-paint-inventory__status--{% if row.status == 'Agotado' %}empty{% elif row.status == 'Stock bajo' %}low{% else %}available{% endif %}">{{ row.status }}</span></div>
+      <div class="mw-paint-inventory__value">
+        <strong>{{ '%.2f'|format(row.valuation.known_value) }} €</strong><span>{% if row.valuation.complete %}Valor del stock{% else %}Valor parcial · {{ format_liters(row.valuation.unknown_liters) }} L sin valorar{% endif %}</span>
+        {% if row.valuation.estimated_value %}<small>{{ '%.2f'|format(row.valuation.estimated_value) }} € estimados</small>{% endif %}
+        <small>Coste medio: {% if row.valuation.average_cost is not none %}{{ '%.4f'|format(row.valuation.average_cost) }} €/L{% else %}sin dato{% endif %} · Última compra con precio: {% if row.last_price is not none %}{{ '%.4f'|format(row.last_price) }} €/L{% else %}sin dato{% endif %}{% if row.price_change is not none %} · {{ '%+.1f'|format(row.price_change) }} %{% endif %}</small>
+      </div>
       <p class="mw-paint-inventory__details">{{ row.reference.paint_type }} · {{ row.reference.category }} · {{ row.reference.texture }}</p>
       <div class="mw-paint-inventory__actions" role="group" aria-label="Acciones para {{ row.reference.color_name }}">
         {% if not row.movement_count %}<a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='initial') }}">Inicial</a>{% endif %}
@@ -42,6 +53,7 @@
         <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='loss') }}">Pérdida</a>
         <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='count') }}">Recuento</a>
         <a class="btn btn-default" href="{{ get_url('.history', reference_id=row.reference.id) }}">Histórico</a>
+        <a class="btn btn-default" href="{{ get_url('.value_stock', reference_id=row.reference.id) }}">Valorar</a>
       </div>
     </article>
     {% else %}<p class="text-muted">No hay referencias activas. Añádelas en Inventario → Pinturas.</p>{% endfor %}
