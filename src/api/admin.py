@@ -1034,7 +1034,7 @@ def _paint_reference_identity(view, context, model, name):
 def _paint_reference_price(view, context, model, name):
     summary = getattr(g, 'paint_reference_prices', {}).get(model.id)
     if not summary or summary['unit_price'] is None:
-        return Markup('<span class="mw-paint-price__muted">Sin precio conocido</span>')
+        return Markup('<span class="mw-paint-price__muted" title="Sin precio conocido" aria-label="Sin precio conocido">—</span>')
     unit_price = Decimal(summary['unit_price'])
     if model.purchase_format_liters >= Decimal('100'):
         return Markup('<span class="mw-paint-price__warning">Revisar unidad</span>')
@@ -1069,7 +1069,8 @@ def _paint_reference_unit_price(view, context, model, name):
         else:
             source = 'acreditada'
         suffix = ' · parcial' if balance['unknown_liters'] else ''
-        parts.append(f'<small>Referencia provisional {source}{suffix}</small>')
+        description = f'Referencia provisional {source}{suffix}'
+        parts.append(f'<small title="{description}" aria-label="{description}">Provisional</small>')
     return Markup('<span class="mw-paint-price">' + ''.join(parts) + '</span>')
 
 
