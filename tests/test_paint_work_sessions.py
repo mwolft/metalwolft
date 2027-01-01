@@ -181,6 +181,32 @@ class PaintWorkSessionTest(unittest.TestCase):
         pending = {detail.id: (primer, enamel) for _, detail, primer, enamel in pending_paint_work_lines(db.session)}
         self.assertEqual(pending[self.details[0].id], (1, 1))
 
+    def test_completed_primer_remains_visible_when_switching_to_enamel(self):
+        first, second = self.details
+        second.order_id = first.order_id
+        second.quantity = 4
+        second.color = "satinado_negro"
+        db.session.commit()
+        self.record("primer-all-six-units", lines=[(first.id, "2"), (second.id, "4")],
+                    new=[(self.primer.id, "1.200")])
+        db.session.commit()
+
+        pending = {detail.id: (primer, enamel) for _, detail, primer, enamel in pending_paint_work_lines(db.session)}
+        self.assertEqual(pending[first.id], (0, 2))
+        self.assertEqual(pending[second.id], (0, 4))
+
+        basic = base64.b64encode(b"paint-test-admin:paint-test-password").decode("ascii")
+        headers = {"Authorization": f"Basic {basic}"}
+        page = self.client.get("/admin/paintwork/?treatment=enamel", headers=headers)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(f'name="units_{first.id}"'.encode(), page.data)
+        self.assertIn(f'name="units_{second.id}"'.encode(), page.data)
+        self.assertIn(b'Selecciona un color comercial', page.data)
+        selected = self.client.get('/admin/paintwork/?treatment=enamel&color=satinado_negro', headers=headers)
+        self.assertEqual(selected.status_code, 200)
+        self.assertNotIn(f'name="units_{first.id}"'.encode(), selected.data)
+        self.assertIn(f'name="units_{second.id}"'.encode(), selected.data)
+
     def test_enamel_requires_compatible_color_and_finish(self):
         self.record("enamel-session-001", treatment="enamel", new=[(self.enamel.id, "0.300")])
         db.session.commit()

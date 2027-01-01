@@ -31,6 +31,7 @@
     {% if treatment == 'enamel' %}
     <label for="color">Color comercial</label>
     <select id="color" name="color" class="form-control" onchange="this.form.submit()">
+      <option value=""{% if not color %} selected{% endif %}>Todos los colores</option>
       {% for code in colors %}<option value="{{ code }}"{% if code == color %} selected{% endif %}>{{ code }}</option>{% endfor %}
     </select>
     {% endif %}
@@ -45,6 +46,7 @@
     {% if corrected %}<input type="hidden" name="corrected_session_id" value="{{ corrected.id }}"><p><strong>Rectificación de la sesión {{ corrected.id }}.</strong> Introduce unidades con signo; no se modificará el histórico.</p>{% endif %}
     <h2>Unidades trabajadas</h2>
     <p class="text-muted">La imprimación y el esmalte se confirman por separado. Los litros corresponden a toda la sesión, no a cada pedido.</p>
+    {% if treatment == 'enamel' and not color and not corrected %}<p class="text-muted">Selecciona un color comercial para registrar una sesión de esmalte.</p>{% endif %}
     {% for order, detail, primer_pending, enamel_pending in rows %}
       {% set pending = primer_pending if treatment == 'primer' else enamel_pending %}
       <div class="paint-work__row">
@@ -72,7 +74,7 @@
     </details>{% endif %}
     {% if not corrected %}<p><label for="previous_movement_id">¿Consumo anterior no visible? Indica su número de movimiento</label><input id="previous_movement_id" class="form-control paint-work__number" type="number" min="1" name="previous_movement_id"></p>{% endif %}
     <p><label for="note">Motivo u observaciones</label><input id="note" class="form-control" name="note" maxlength="255" required></p>
-    <div class="paint-work__actions"><button class="btn btn-primary" type="submit">Confirmar sesión</button><a class="btn btn-default" href="{{ url_for('paintinventory.index') }}">Abrir inventario</a></div>
+    <div class="paint-work__actions"><button class="btn btn-primary" type="submit"{% if treatment == 'enamel' and not color and not corrected %} disabled{% endif %}>Confirmar sesión</button><a class="btn btn-default" href="{{ url_for('paintinventory.index') }}">Abrir inventario</a></div>
   </form>
 
   <section class="paint-work__panel" aria-label="Últimas sesiones"><h2>Últimas sesiones</h2>
