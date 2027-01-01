@@ -261,6 +261,30 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.assertIn(b"12.30", history.data)
         self.assertIn(b"-0.350", history.data)
 
+    def test_inventory_cards_filters_swatch_and_existing_actions(self):
+        db.session.add(PaintColorLink(
+            reference_id=self.reference_id, commercial_color_code='satinado_gris',
+        ))
+        spray = PaintReference(
+            brand_range='Synthetic Spray', color_name='Primer RAL', ral_code='7016',
+            finish='Mate', texture='Lisa', paint_type='Aerosol', category='imprimación',
+            purchase_format_liters=Decimal('0.400'), minimum_stock_liters=Decimal('0.100'),
+            is_active=True,
+        )
+        db.session.add(spray)
+        db.session.commit()
+        listing = self.client.get('/admin/paintinventory/', headers=self.headers)
+        self.assertEqual(listing.status_code, 200)
+        html = listing.get_data(as_text=True)
+        self.assertEqual(html.count('class="mw-paint-inventory__card"'), 2)
+        self.assertIn('background-color: #494949', html)
+        self.assertIn('data-category="imprimacion" data-spray="true"', html)
+        self.assertIn('data-search="Synthetic Spray Primer RAL 7016 Mate"', html)
+        self.assertIn('paint_inventory_list.js', html)
+        self.assertNotIn('onclick=', html)
+        for label in ('Inicial', 'Compra', 'Consumo', 'Pérdida', 'Recuento', 'Histórico'):
+            self.assertIn(f'>{label}</a>', html)
+
     def test_concurrent_duplicate_key_integrity_error_is_not_a_500(self):
         path, hidden = self.form("purchase")
         first = self.client.post(path, headers=self.headers, data={

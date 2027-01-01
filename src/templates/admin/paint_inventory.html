@@ -4,33 +4,49 @@
 <section class="container-fluid mw-paint-inventory">
   <h1>Stock de pinturas</h1>
   <p class="text-muted">Existencias en litros. El saldo se calcula a partir de los movimientos registrados.</p>
-  <div class="table-responsive">
-    <table class="table table-striped table-condensed mw-paint-inventory__table">
-      <thead><tr><th>Referencia</th><th>Color / acabado</th><th>Stock actual</th><th>Mínimo</th><th>Estado</th><th>Acciones</th></tr></thead>
-      <tbody>
-      {% for row in rows %}
-        <tr>
-          <td data-label="Referencia"><strong>{{ row.reference.brand_range }}</strong><br><span class="text-muted">{{ row.reference.paint_type }} · {{ row.reference.category }}</span></td>
-          <td data-label="Color / acabado">{{ row.reference.color_name }}{% if row.reference.ral_code %} · {{ row.reference.ral_code }}{% endif %}<br><span class="text-muted">{{ row.reference.finish }} · {{ row.reference.texture }}</span></td>
-          <td data-label="Stock actual"><strong>{{ format_liters(row.stock) }} L</strong></td>
-          <td data-label="Mínimo">{{ format_liters(row.reference.minimum_stock_liters) }} L</td>
-          <td data-label="Estado"><span class="label {% if row.status == 'Agotado' %}label-danger{% elif row.status == 'Stock bajo' %}label-warning{% else %}label-success{% endif %}">{{ row.status }}</span></td>
-          <td data-label="Acciones">
-            <div class="mw-paint-inventory__actions" role="group" aria-label="Acciones para {{ row.reference.color_name }}">
-              {% if not row.movement_count %}<a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='initial') }}">Inicial</a>{% endif %}
-              <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='purchase') }}">Compra</a>
-              <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='consumption') }}">Consumo</a>
-              <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='loss') }}">Pérdida</a>
-              <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='count') }}">Recuento</a>
-              <a class="btn btn-default" href="{{ get_url('.history', reference_id=row.reference.id) }}">Histórico</a>
-            </div>
-          </td>
-        </tr>
-      {% else %}
-        <tr><td colspan="6" class="text-muted">No hay referencias activas. Añádelas en Inventario → Pinturas.</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
+  <div class="mw-paint-inventory__toolbar">
+    <label for="paint-inventory-search">Buscar pintura</label>
+    <input id="paint-inventory-search" class="form-control" type="search" placeholder="Marca, color, RAL o acabado" autocomplete="off">
+    <label for="paint-inventory-sort">Ordenar por</label>
+    <select id="paint-inventory-sort" class="form-control">
+      <option value="favorites">Favoritas primero</option>
+      <option value="stock">Menor stock</option>
+      <option value="name">Nombre A-Z</option>
+    </select>
   </div>
+  <div class="mw-paint-inventory__filters" role="group" aria-label="Filtrar pinturas">
+    <button type="button" class="btn btn-default" data-filter="all" aria-pressed="true">Todas</button>
+    <button type="button" class="btn btn-default" data-filter="favorites" aria-pressed="false">Favoritas</button>
+    <button type="button" class="btn btn-default" data-filter="primer" aria-pressed="false">Imprimación</button>
+    <button type="button" class="btn btn-default" data-filter="enamel" aria-pressed="false">Esmalte</button>
+    <button type="button" class="btn btn-default" data-filter="spray" aria-pressed="false">Spray</button>
+  </div>
+  <p id="paint-inventory-results" class="mw-paint-inventory__count" aria-live="polite"></p>
+  <div id="paint-inventory-list" class="mw-paint-inventory__list">
+    {% for row in rows %}
+    <article class="mw-paint-inventory__card" data-id="{{ row.reference.id }}" data-name="{{ row.reference.color_name }}" data-stock="{{ row.stock }}" data-category="{{ row.category_filter }}" data-spray="{{ 'true' if row.is_spray else 'false' }}" data-search="{{ row.reference.brand_range }} {{ row.reference.color_name }} {{ row.reference.ral_code or '' }} {{ row.reference.finish }}">
+      <div class="mw-paint-inventory__card-head">
+        {% if row.swatch %}<span class="mw-paint-inventory__swatch" style="background-color: {{ row.swatch }}" aria-hidden="true"></span>{% endif %}
+        <div class="mw-paint-inventory__identity">
+          <h2>{{ row.reference.color_name }}</h2>
+          <p>{{ row.reference.brand_range }} · {{ row.reference.finish }}{% if row.reference.ral_code %} · RAL {{ row.reference.ral_code }}{% endif %}</p>
+        </div>
+        <button type="button" class="mw-paint-inventory__favorite" aria-label="Marcar {{ row.reference.color_name }} como favorita" aria-pressed="false" title="Marcar como favorita"><span class="glyphicon glyphicon-star-empty" aria-hidden="true"></span></button>
+      </div>
+      <div class="mw-paint-inventory__stock"><strong>{{ format_liters(row.stock) }} L</strong><span>mín. {{ format_liters(row.reference.minimum_stock_liters) }} L</span><span class="mw-paint-inventory__status mw-paint-inventory__status--{% if row.status == 'Agotado' %}empty{% elif row.status == 'Stock bajo' %}low{% else %}available{% endif %}">{{ row.status }}</span></div>
+      <p class="mw-paint-inventory__details">{{ row.reference.paint_type }} · {{ row.reference.category }} · {{ row.reference.texture }}</p>
+      <div class="mw-paint-inventory__actions" role="group" aria-label="Acciones para {{ row.reference.color_name }}">
+        {% if not row.movement_count %}<a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='initial') }}">Inicial</a>{% endif %}
+        <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='purchase') }}">Compra</a>
+        <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='consumption') }}">Consumo</a>
+        <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='loss') }}">Pérdida</a>
+        <a class="btn btn-default" href="{{ get_url('.record', reference_id=row.reference.id, kind='count') }}">Recuento</a>
+        <a class="btn btn-default" href="{{ get_url('.history', reference_id=row.reference.id) }}">Histórico</a>
+      </div>
+    </article>
+    {% else %}<p class="text-muted">No hay referencias activas. Añádelas en Inventario → Pinturas.</p>{% endfor %}
+  </div>
+  {% if rows %}<p id="paint-inventory-empty" class="text-muted" hidden>No hay pinturas que coincidan con la búsqueda y los filtros.</p>{% endif %}
 </section>
 {% endblock %}
+{% block tail_js %}{{ super() }}<script src="{{ url_for('static', filename='admin/paint_inventory_list.js') }}"></script>{% endblock %}
