@@ -1248,8 +1248,11 @@ class PaintWorkSessionAdminView(PaintSpanishViewMixin, BaseView):
         pending = pending_paint_work_lines(db.session)
         progress = paint_progress_for_details(db.session, (detail.id for _, detail, _, _ in pending))
         colors = sorted({str(detail.color or '').strip() for _, detail, _, enamel in pending if enamel > 0 and detail.color})
-        if treatment == 'enamel' and color not in colors and corrected is None:
-            color = colors[0] if colors else ''
+        if treatment == 'enamel' and corrected is None:
+            if color not in colors:
+                color = ''
+            if not color and len(colors) == 1:
+                color = colors[0]
         if corrected is not None:
             original = {line.order_detail_id: line for line in corrected.lines}
             rows = [(line.order_detail.order, line.order_detail,
@@ -1262,7 +1265,7 @@ class PaintWorkSessionAdminView(PaintSpanishViewMixin, BaseView):
             original = {}
             rows = [(order, detail, primer, enamel) for order, detail, primer, enamel in pending
                     if (primer if treatment == 'primer' else enamel) > 0
-                    and (treatment == 'primer' or str(detail.color or '').strip() == color)]
+                    and (treatment == 'primer' or not color or str(detail.color or '').strip() == color)]
         references = [reference for reference in db.session.execute(
             db.select(PaintReference).where(PaintReference.is_active.is_(True))
             .order_by(PaintReference.brand_range, PaintReference.color_name)
