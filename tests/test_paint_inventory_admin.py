@@ -7,6 +7,7 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
+from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 
 from flask import Flask, request
@@ -18,8 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from api.admin import PaintColorLinkAdminView, PaintConsumptionConfigAdminView, PaintInventoryAdminView, PaintReferenceAdminView  # noqa: E402
 from api.admin_csrf import submitted_admin_csrf_token, valid_admin_csrf_token  # noqa: E402
 from api.models import db, PaintColorLink, PaintConsumptionConfig, PaintMovement, PaintReference, PaintValuationEntry  # noqa: E402
-from api.paint_inventory import paint_stock_liters  # noqa: E402
-from api.paint_valuation import valuation_balance  # noqa: E402
+from api.paint_inventory import paint_stock_liters, record_paint_movement, record_paint_purchase  # noqa: E402
+from api.paint_valuation import record_stock_valuation, valuation_balance  # noqa: E402
 
 
 class PaintInventoryAdminTest(unittest.TestCase):
@@ -382,6 +383,69 @@ class PaintInventoryAdminTest(unittest.TestCase):
         balance = valuation_balance(db.session, self.reference_id)
         self.assertEqual((balance["unknown_liters"], balance["known_value"]),
                          (Decimal("1.000"), Decimal("9.250000")))
+
+    def test_reference_list_shows_bulk_prices_variations_and_unvalued_formats(self):
+        def add_reference(name, format_liters):
+            item = PaintReference(
+                brand_range="Synthetic", color_name=name, finish="Satin", texture="Smooth",
+                paint_type="Powder", category="esmalte", purchase_format_liters=Decimal(format_liters),
+                minimum_stock_liters=Decimal("0"), is_active=True,
+            )
+            db.session.add(item)
+            db.session.flush()
+            return item
+
+        rising = db.session.get(PaintReference, self.reference_id)
+        falling = add_reference("Falling", "1.000")
+        suspicious = add_reference("Suspicious", "750.000")
+        accredited = add_reference("Accredited", "1.000")
+        unknown = add_reference("Unknown", "1.000")
+        record_paint_purchase(db.session, reference_id=rising.id, bottle_count="1", capacity_liters="2.500",
+                              reason="First", acquisition_cost="25.00")
+        record_paint_purchase(db.session, reference_id=rising.id, bottle_count="1", capacity_liters="2.500",
+                              reason="Second", acquisition_cost="30.00")
+        record_paint_purchase(db.session, reference_id=falling.id, bottle_count="1", capacity_liters="1.000",
+                              reason="First", acquisition_cost="20.00")
+        record_paint_purchase(db.session, reference_id=falling.id, bottle_count="1", capacity_liters="1.000",
+                              reason="Second", acquisition_cost="15.00")
+        record_paint_movement(db.session, reference_id=suspicious.id, movement_type="initial",
+                              quantity_liters="0.750", reason="Initial")
+        record_stock_valuation(db.session, reference_id=suspicious.id, quantity_liters="0.750",
+                               total_cost="7.50", basis="estimated", reason="Quotation",
+                               request_key="suspicious-format-test")
+        record_paint_movement(db.session, reference_id=accredited.id, movement_type="initial",
+                              quantity_liters="1.000", reason="Initial")
+        record_stock_valuation(db.session, reference_id=accredited.id, quantity_liters="1.000",
+                               total_cost="8.00", basis="accredited", reason="Invoice",
+                               request_key="accredited-format-test")
+        db.session.commit()
+
+        statements = []
+
+        def count_economic_queries(connection, cursor, statement, parameters, context, executemany):
+            if statement.lstrip().lower().startswith("select") and (
+                "paint_movements" in statement or "paint_valuation_entries" in statement
+            ):
+                statements.append(statement)
+
+        event.listen(db.engine, "before_cursor_execute", count_economic_queries)
+        try:
+            response = self.client.get('/admin/paintreference/', headers=self.headers)
+        finally:
+            event.remove(db.engine, "before_cursor_execute", count_economic_queries)
+        self.assertEqual(response.status_code, 200)
+        self.assertLessEqual(len(statements), 3)
+        html = response.get_data(as_text=True)
+        for expected in ("Precio compra sin IVA", "Variación", "30,00 € / formato",
+                         "+20,00 %", "−25,00 %", "Última compra:",
+                         "Referencia provisional estimada", "Referencia provisional acreditada",
+                         "Sin precio conocido", "Revisar unidad"):
+            self.assertIn(expected, html)
+        self.assertIn('mw-paint-price__change--up', html)
+        self.assertIn('mw-paint-price__change--down', html)
+        self.assertNotIn('7500,00 € / formato', html)
+        self.assertEqual(db.session.get(PaintReference, suspicious.id).purchase_format_liters, Decimal("750.000"))
+        self.assertIsNotNone(unknown.id)
 
 
 if __name__ == "__main__":
