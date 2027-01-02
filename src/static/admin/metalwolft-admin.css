@@ -1,10 +1,14 @@
 /* Header identity only: preserve Flask-Admin's Bootstrap navigation and views. */
 .mw-inventory-menu { min-width: 220px; padding: 5px 0; }
-.mw-inventory-menu__heading { padding: 9px 16px 4px; color: #64748b; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-.mw-inventory-menu__heading:not(:first-child) { margin-top: 5px; border-top: 1px solid #e2e8f0; }
-.mw-inventory-menu > li > a { display: flex; align-items: center; gap: 9px; padding: 7px 16px; }
-.mw-inventory-menu__icon { width: 16px; flex: 0 0 16px; color: #52616b; font-size: 14px; text-align: center; }
-.mw-inventory-menu > .active > a .mw-inventory-menu__icon { color: inherit; }
+.mw-inventory-menu__heading { padding: 9px 16px 4px; color: #475569; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.mw-inventory-menu__heading:not(:first-child) { margin-top: 5px; padding-top: 10px; position: relative; }
+.mw-inventory-menu__heading:not(:first-child)::before { position: absolute; top: 0; right: 16px; left: 16px; border-top: 1px solid #cbd5e1; content: ''; }
+.mw-inventory-menu > li > a { display: flex; align-items: center; gap: 9px; padding: 7px 16px; color: #263746; text-transform: none; }
+.mw-inventory-menu > li > a:hover, .mw-inventory-menu > li > a:focus { color: #193c59; }
+.mw-inventory-menu__icon { width: 16px; flex: 0 0 16px; color: #94a3b8; font-size: 14px; text-align: center; }
+.mw-inventory-menu__brush { height: 16px; }
+.mw-inventory-menu > .active > a, .mw-inventory-menu > .active > a:hover, .mw-inventory-menu > .active > a:focus { color: #fff; }
+.mw-inventory-menu > .active > a .mw-inventory-menu__icon { color: #fff; }
 
 .navbar .mw-admin-topbar {
   display: flex;
