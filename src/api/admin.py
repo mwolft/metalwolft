@@ -7301,7 +7301,7 @@ def setup_admin(app):
     admin.add_view(ProductAdminView(Products, db.session, name="Productos", category="Catálogo"))
     admin.add_view(ProductPriceAdminView(name="Gestión de precios", endpoint="productprices", category="Catálogo"))
     admin.add_view(SafeModelView(ProductImages, db.session, name="Imágenes de producto", category="Catálogo"))
-    admin.add_view(PaintReferenceAdminView(PaintReference, db.session, name="Pinturas", category="Inventario"))
+    admin.add_view(PaintReferenceAdminView(PaintReference, db.session, name="Referencias y precios", category="Inventario"))
     admin.add_view(PaintConsumptionConfigAdminView(PaintConsumptionConfig, db.session, name="Consumos medios", category="Inventario"))
     admin.add_view(PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales", category="Inventario"))
     admin.add_view(PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory", category="Inventario"))
