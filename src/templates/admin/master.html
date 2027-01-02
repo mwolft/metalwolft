@@ -70,7 +70,35 @@
         <div class="collapse navbar-collapse" id="admin-navbar-collapse">
           {% block main_menu %}
           <ul class="nav navbar-nav">
-            {{ layout.menu() }}
+            {% for item in admin_view.admin.menu() %}
+              {% if item.is_category() and item.name == 'Inventario' %}
+                {% set children = item.get_children() %}
+                {% if children %}
+                <li class="dropdown{% if item.is_active(admin_view) %} active{% endif %}">
+                  <a class="dropdown-toggle" data-toggle="dropdown" href="javascript:void(0)">Inventario <i class="glyphicon glyphicon-chevron-down small" aria-hidden="true"></i></a>
+                  <ul class="dropdown-menu mw-inventory-menu">
+                    {% for group, entries in (
+                      ('Operativa diaria', (('paintinventory', 'glyphicon-inbox'), ('paintwork', 'glyphicon-brush'), ('paintreference', 'glyphicon-tag'), ('paintissues', 'glyphicon-warning-sign'))),
+                      ('Configuración', (('paintcolorlink', 'glyphicon-tint'), ('paintconsumptionconfig', 'glyphicon-cog')))
+                    ) %}
+                      <li class="mw-inventory-menu__heading" role="presentation">{{ group }}</li>
+                      {% for endpoint, icon in entries %}
+                        {% for child in children %}
+                          {% if child.get_url().startswith('/admin/' ~ endpoint ~ '/') %}
+                            <li{% if child.is_active(admin_view) %} class="active"{% endif %}>
+                              <a href="{{ child.get_url() }}"><span class="glyphicon {{ icon }} mw-inventory-menu__icon" aria-hidden="true"></span>{{ child.name }}</a>
+                            </li>
+                          {% endif %}
+                        {% endfor %}
+                      {% endfor %}
+                    {% endfor %}
+                  </ul>
+                </li>
+                {% endif %}
+              {% else %}
+                {{ layout.menu(menu_root=[item]) }}
+              {% endif %}
+            {% endfor %}
           </ul>
           {% endblock %}
 
