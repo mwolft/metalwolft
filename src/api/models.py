@@ -1393,6 +1393,8 @@ class PaintConsumptionConfig(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     enamel_liters_per_unit = db.Column(db.Numeric(8, 3), nullable=False, default=Decimal("0.600"))
     primer_liters_per_unit = db.Column(db.Numeric(8, 3), nullable=False, default=Decimal("0.600"))
+    automatic_consumption_enabled = db.Column(db.Boolean, nullable=False, default=False)
+    preferred_primer_reference_id = db.Column(db.Integer, db.ForeignKey("paint_references.id", ondelete="SET NULL"), nullable=True)
 
 
 class PaintReference(db.Model):
@@ -1426,11 +1428,14 @@ class PaintColorLink(db.Model):
     __tablename__ = "paint_color_links"
     __table_args__ = (
         db.UniqueConstraint("reference_id", "commercial_color_code", name="uq_paint_color_link_reference_code"),
+        db.Index("uq_paint_color_preferred", "commercial_color_code", unique=True,
+                 postgresql_where=db.text("is_preferred"), sqlite_where=db.text("is_preferred")),
     )
 
     id = db.Column(db.Integer, primary_key=True)
     reference_id = db.Column(db.Integer, db.ForeignKey("paint_references.id", ondelete="RESTRICT"), nullable=False)
     commercial_color_code = db.Column(db.String(50), nullable=False)
+    is_preferred = db.Column(db.Boolean, nullable=False, default=False)
     reference = db.relationship("PaintReference", back_populates="color_links")
 
 
@@ -1493,6 +1498,8 @@ class PaintWorkSession(db.Model):
         db.CheckConstraint("kind IN ('work', 'correction')", name="ck_paint_work_session_kind"),
         db.CheckConstraint("(kind = 'work' AND corrected_session_id IS NULL) OR (kind = 'correction' AND corrected_session_id IS NOT NULL)", name="ck_paint_work_session_correction_consistency"),
         db.UniqueConstraint("request_key", name="uq_paint_work_session_request_key"),
+        db.CheckConstraint("source IN ('legacy', 'manual', 'automatic')", name="ck_paint_work_session_source"),
+        db.CheckConstraint("liters_basis IN ('unknown', 'actual', 'estimated')", name="ck_paint_work_session_liters_basis"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1501,6 +1508,8 @@ class PaintWorkSession(db.Model):
     request_key = db.Column(db.String(64), nullable=False)
     actor = db.Column(db.String(100), nullable=False)
     note = db.Column(db.String(255), nullable=False)
+    source = db.Column(db.String(12), nullable=False, default="manual")
+    liters_basis = db.Column(db.String(12), nullable=False, default="actual")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
     corrected_session_id = db.Column(db.Integer, db.ForeignKey("paint_work_sessions.id"), nullable=True)
     lines = db.relationship("PaintWorkSessionLine", back_populates="session", order_by="PaintWorkSessionLine.id")
@@ -1533,6 +1542,22 @@ class PaintWorkSessionMovement(db.Model):
     movement_id = db.Column(db.Integer, db.ForeignKey("paint_movements.id", ondelete="RESTRICT"), nullable=False)
     session = db.relationship("PaintWorkSession", back_populates="movement_links")
     movement = db.relationship("PaintMovement")
+
+
+class PaintAutoConsumptionIssue(db.Model):
+    __tablename__ = "paint_auto_consumption_issues"
+    __table_args__ = (
+        db.UniqueConstraint("order_id", "treatment", "color_code", name="uq_paint_auto_issue_order_treatment_color"),
+        db.CheckConstraint("treatment IN ('primer', 'enamel')", name="ck_paint_auto_issue_treatment"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("orders.id", ondelete="RESTRICT"), nullable=False)
+    treatment = db.Column(db.String(12), nullable=False)
+    color_code = db.Column(db.String(50), nullable=False, default="")
+    reason = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
+    resolved_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
 
 @event.listens_for(PaintWorkSession, "before_update")

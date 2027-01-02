@@ -94,7 +94,7 @@
   </form>
 
   <section class="paint-work__panel" aria-label="Últimas sesiones"><h2>Últimas sesiones</h2>
-    {% for item in history %}<p>Sesión {{ item.id }} · {{ 'Imprimación' if item.treatment == 'primer' else 'Esmalte' }} · {{ item.actor }} · {{ item.note }}
+    {% for item in history %}<p>Sesión {{ item.id }} · {{ 'Imprimación' if item.treatment == 'primer' else 'Esmalte' }} · <span class="label label-default">{% if item.kind == 'correction' %}Rectificación{% elif item.liters_basis == 'estimated' %}{{ 'Automático' if item.source == 'automatic' else 'Manual' }} · litros estimados{% elif item.liters_basis == 'actual' %}Manual · litros reales{% else %}Anterior · sin clasificar{% endif %}</span> · {{ item.actor }} · {{ item.note }}
       {% if item.kind == 'correction' %}(rectifica {{ item.corrected_session_id }}){% else %}<a href="{{ url_for('paintwork.index', treatment=item.treatment, corrected_session_id=item.id) }}">Rectificar</a>{% endif %}
     </p>{% else %}<p>Aún no hay sesiones.</p>{% endfor %}
   </section>

@@ -63,7 +63,7 @@ def _paid_order(order):
     return checkout is not None and checkout.status in FINAL_CHECKOUT_STATUSES
 
 
-def _reference_matches(session, reference, treatment, color):
+def _reference_matches(session, reference, treatment, color, *, require_link=True):
     if not reference.is_active:
         return False
     category = paint_category(reference.category)
@@ -71,12 +71,13 @@ def _reference_matches(session, reference, treatment, color):
         return category == "imprimacion"
     if category != "esmalte" or not color:
         return False
-    linked = session.scalar(select(PaintColorLink.id).where(
-        PaintColorLink.reference_id == reference.id,
-        PaintColorLink.commercial_color_code == color,
-    ))
-    if linked is None:
-        return False
+    if require_link:
+        linked = session.scalar(select(PaintColorLink.id).where(
+            PaintColorLink.reference_id == reference.id,
+            PaintColorLink.commercial_color_code == color,
+        ))
+        if linked is None:
+            return False
     rule = CONFIGURATOR_COLORS.get(color)
     if rule is None:
         return False
@@ -86,10 +87,13 @@ def _reference_matches(session, reference, treatment, color):
 
 def record_paint_work_session(session, *, treatment, lines, new_consumption=(),
                               previous_movement_ids=(), actor, note, request_key,
-                              corrected_session_id=None):
+                              corrected_session_id=None, source="manual", liters_basis="actual",
+                              allow_packaging=False):
     """Caller commits; order-line locks serialize progress and inventory locks serialize stock."""
     if treatment not in TREATMENTS or not 16 <= len(request_key or "") <= 64:
         raise ValueError("Invalid treatment or operation key.")
+    if source not in {"manual", "automatic"} or liters_basis not in {"actual", "estimated"}:
+        raise ValueError("Invalid paint consumption classification.")
     if not isinstance(actor, str) or not actor.strip() or not isinstance(note, str) or not note.strip():
         raise ValueError("Operator and reason are required.")
     if len(actor) > 100 or len(note) > 255:
@@ -143,7 +147,8 @@ def record_paint_work_session(session, *, treatment, lines, new_consumption=(),
                 raise ValueError("Correction exceeds the uncorrected work.")
         if detail.line_type != "physical" or (
             corrected_session_id is None and
-            (detail.order.order_status not in ACTIVE_ORDER_STATUSES or not _paid_order(detail.order))
+            (detail.order.order_status not in (ACTIVE_ORDER_STATUSES | ({"embalaje"} if allow_packaging else set()))
+             or not _paid_order(detail.order))
         ):
             raise ValueError("Only paid physical work in production can be recorded.")
         completed = progress.get((detail.id, treatment), 0)
@@ -176,7 +181,8 @@ def record_paint_work_session(session, *, treatment, lines, new_consumption=(),
 
     work = PaintWorkSession(treatment=treatment, kind="correction" if corrected_session_id else "work",
                             request_key=request_key, actor=actor.strip(), note=note.strip(),
-                            corrected_session_id=corrected_session_id)
+                            corrected_session_id=corrected_session_id,
+                            source=source, liters_basis=liters_basis)
     session.add(work)
     session.flush()
     for detail_id, units in lines:

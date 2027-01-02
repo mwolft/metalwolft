@@ -103,7 +103,8 @@ class PaintInventoryAdminTest(unittest.TestCase):
         self.assertIn('Consumo medio de esmalte', html)
         self.assertIn('Consumo medio de imprimación', html)
         token = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', html).group(1)
-        data = {'enamel_liters_per_unit': '0.750', 'primer_liters_per_unit': '0.500'}
+        data = {'enamel_liters_per_unit': '0.750', 'primer_liters_per_unit': '0.500',
+                'preferred_primer_reference_id': '0'}
         rejected = self.client.post(path, headers=self.headers, data=data)
         self.assertEqual(rejected.status_code, 400)
         self.assertEqual(db.session.get(PaintConsumptionConfig, 1).enamel_liters_per_unit, Decimal('0.600'))
@@ -116,6 +117,29 @@ class PaintInventoryAdminTest(unittest.TestCase):
         config = db.session.get(PaintConsumptionConfig, 1)
         self.assertEqual(config.enamel_liters_per_unit, Decimal('0.750'))
         self.assertEqual(config.primer_liters_per_unit, Decimal('0.500'))
+        self.assertFalse(config.automatic_consumption_enabled)
+
+    def test_auto_consumption_configuration_starts_off_and_accepts_primer_reference(self):
+        primer = PaintReference(brand_range="Synthetic", color_name="Primer", finish="Base",
+                                texture="Smooth", paint_type="Powder", category="imprimacion",
+                                purchase_format_liters=Decimal("1.000"),
+                                minimum_stock_liters=Decimal("0"), is_active=True)
+        db.session.add(primer)
+        db.session.commit()
+        path = '/admin/paintconsumptionconfig/edit/?id=1'
+        html = self.client.get(path, headers=self.headers).get_data(as_text=True)
+        token = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', html).group(1)
+        self.assertIn('Consumo automático al pasar a Embalaje', html)
+        saved = self.client.post(path, headers=self.headers, data={
+            'csrf_token': token, 'enamel_liters_per_unit': '0.600',
+            'primer_liters_per_unit': '0.600', 'automatic_consumption_enabled': 'y',
+            'preferred_primer_reference_id': str(primer.id),
+        })
+        self.assertEqual(saved.status_code, 302)
+        db.session.expire_all()
+        config = db.session.get(PaintConsumptionConfig, 1)
+        self.assertTrue(config.automatic_consumption_enabled)
+        self.assertEqual(config.preferred_primer_reference_id, primer.id)
 
     def test_duplicate_prefills_only_reference_fields_until_saved(self):
         original = db.session.get(PaintReference, self.reference_id)

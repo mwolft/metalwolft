@@ -3,6 +3,7 @@
 {% block body %}
 <section class="container-fluid mw-paint-inventory">
   <h1>Stock de pinturas</h1>
+  {% if pending_issue_count %}<p class="alert alert-warning" role="status">{{ pending_issue_count }} {{ 'incidencia pendiente' if pending_issue_count == 1 else 'incidencias pendientes' }} de consumo automático. <a href="{{ url_for('paintissues.index') }}">Revisar pedidos</a></p>{% endif %}
   <p class="text-muted">Existencias en litros. El saldo se calcula a partir de los movimientos registrados.</p>
   <div class="mw-paint-inventory__economics" aria-label="Resumen económico de pinturas">
     <div><span>Valor conocido del inventario</span><strong>{{ '%.2f'|format(inventory_value) }} €</strong><small>{% if unknown_liters %}Parcial: {{ format_liters(unknown_liters) }} L sin valorar{% else %}Existencias valoradas{% endif %}{% if estimated_value %} · {{ '%.2f'|format(estimated_value) }} € estimados{% endif %}</small></div>

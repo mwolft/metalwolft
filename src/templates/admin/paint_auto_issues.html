@@ -1,0 +1,36 @@
+{% extends 'admin/master.html' %}
+{% block body %}
+<section class="container-fluid">
+  <h1>Consumos de pintura pendientes</h1>
+  <p class="text-muted">El pedido puede avanzar sin descontar existencias. Los litros se recalculan al registrar el consumo.</p>
+  {% if not rows %}<p>No hay incidencias pendientes.</p>{% endif %}
+  {% for row in rows %}
+  <article class="panel panel-default">
+    <div class="panel-body">
+      <strong><a href="{{ url_for('orders.details_view', id=row.order.id) }}">{{ row.order.locator or ('Pedido ' ~ row.order.id) }}</a></strong>
+      <span> · {{ 'Imprimación' if row.issue.treatment == 'primer' else 'Esmalte' }}{% if row.issue.color_code %} · {{ row.issue.color_code }}{% endif %}</span>
+      <p class="text-warning">{{ row.issue.reason }}</p>
+      <form method="post" action="{{ url_for('paintissues.record', order_id=row.order.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="issue_id" value="{{ row.issue.id }}">
+        {% if row.references|length > 1 %}
+        <label for="reference_{{ row.issue.id }}">Referencia a consumir</label>
+        <select class="form-control" id="reference_{{ row.issue.id }}" name="reference_{{ row.issue.id }}">
+          <option value="">Utilizar la preferida</option>
+          {% for reference in row.references %}<option value="{{ reference.id }}">{{ reference }}</option>{% endfor %}
+        </select>
+        {% endif %}
+        {% if row.previous %}
+        <label for="previous_{{ row.issue.id }}">Vincular consumo ya registrado (sin otro descuento)</label>
+        <select class="form-control" id="previous_{{ row.issue.id }}" name="previous_{{ row.issue.id }}" multiple>
+          {% for movement in row.previous %}<option value="{{ movement.id }}">#{{ movement.id }} · {{ movement.reference }} · {{ -movement.quantity_liters }} L</option>{% endfor %}
+        </select>
+        <label class="checkbox"><input type="checkbox" name="ignore_unlinked" value="yes"> Los consumos anteriores no corresponden a este pedido; registrar un nuevo consumo estimado</label>
+        {% endif %}
+        <button class="btn btn-primary" type="submit">Registrar consumo pendiente</button>
+      </form>
+    </div>
+  </article>
+  {% endfor %}
+</section>
+{% endblock %}

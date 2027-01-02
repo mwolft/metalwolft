@@ -11,6 +11,7 @@ from api.utils import (
 )
 from api.jwt_utils import create_user_access_token, get_current_user_context as get_jwt_identity
 from api.customer_cookie_auth import clear_customer_access_cookie, maybe_set_login_cookie, set_customer_access_cookie
+from api.paint_auto_consumption import process_paint_consumption
 from api.google_identity import GoogleIdentityError, verify_google_identity
 from sqlalchemy.exc import SQLAlchemyError
 import bcrypt
@@ -4917,6 +4918,7 @@ def handle_order(order_id):
             return jsonify({"message": "Access forbidden: Admins only"}), 403
 
         data = request.get_json() or {}
+        next_status = None
 
         old_order_status = order.order_status
         old_estimated_delivery_at = order.estimated_delivery_at
@@ -4929,7 +4931,6 @@ def handle_order(order_id):
                 return jsonify({"message": str(error)}), 400
             if order_contains_design_service(order) and next_status != "pendiente":
                 return jsonify({"message": "Las solicitudes de diseño no usan estados logísticos."}), 409
-            order.order_status = next_status
 
         if "estimated_delivery_at" in data:
             date_str = data.get("estimated_delivery_at")
@@ -4952,6 +4953,15 @@ def handle_order(order_id):
             db.session, order, old_estimated_delivery_at, source='admin_api',
             actor=str(current_user['user_id']), reason=reason,
         )
+
+        if next_status is not None:
+            if old_order_status != 'embalaje' and next_status == 'embalaje':
+                try:
+                    process_paint_consumption(db.session, order.id, actor=f"admin-api:{current_user['user_id']}", entering_packaging=True)
+                except (ValueError, IntegrityError):
+                    db.session.rollback()
+                    return jsonify({"message": "No se pudo completar la transición de pintura."}), 409
+            order.order_status = next_status
 
         change = _order_update_email_change(
             old_order_status=old_order_status,
