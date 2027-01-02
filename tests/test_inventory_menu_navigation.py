@@ -48,6 +48,8 @@ class InventoryMenuNavigationTest(unittest.TestCase):
             self.assertIn(f'href="/admin/{endpoint}/"', menu)
         self.assertIn("Operativa diaria", menu)
         self.assertIn("Configuración", menu)
+        self.assertIn('class="mw-inventory-menu__icon mw-inventory-menu__brush"', menu)
+        self.assertNotIn("glyphicon-brush", menu)
         self.assertIn('<li class="active">\n                              <a href="/admin/paintwork/"', menu)
         self.assertIn('href="/admin/products/"', html)
 
