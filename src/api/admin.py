@@ -45,7 +45,7 @@ from .models import (
     SupplierInvoiceTaxBreakdown,
     ManualInvoiceDraft, ManualInvoiceDraftLine, ManualOrderDraft, ManualOrderDraftLine,
     WorkOrder, CheckoutSessions, PaintConsumptionConfig, PaintReference, PaintColorLink, PaintMovement, PaintValuationEntry,
-    PaintWorkSession, PaintWorkSessionLine, PaintWorkSessionMovement,
+    PaintWorkSession, PaintWorkSessionLine, PaintWorkSessionMovement, PaintAutoConsumptionIssue,
     ConfirmedOrderContext, CustomerPhotoRequest, CustomerPhotoFollowupNote,
 )
 from api.paint_inventory import paint_stock_liters, paint_stocks_liters, record_paint_movement, record_paint_purchase, record_paint_count
@@ -58,6 +58,7 @@ from api.paint_work_sessions import (
     _reference_matches, paint_progress_for_details, pending_paint_work_lines,
     record_paint_work_session,
 )
+from api.paint_auto_consumption import pending_consumption_groups, process_paint_consumption
 from api.accounting_excel_service import (
     AccountingExcelExportError,
     export_sales_accounting_entries,
@@ -997,7 +998,8 @@ def _format_paint_liters(value):
     return f'{value:.3f}'.rstrip('0').rstrip('.') or '0'
 
 
-_PAINT_CONSUMPTION_FIELDS = ('enamel_liters_per_unit', 'primer_liters_per_unit')
+_PAINT_CONSUMPTION_FIELDS = ('enamel_liters_per_unit', 'primer_liters_per_unit',
+                             'automatic_consumption_enabled', 'preferred_primer_reference_id')
 
 
 class PaintConsumptionConfigAdminView(PaintSpanishViewMixin, SafeModelView):
@@ -1009,11 +1011,39 @@ class PaintConsumptionConfigAdminView(PaintSpanishViewMixin, SafeModelView):
     column_labels = {
         'enamel_liters_per_unit': 'Consumo medio de esmalte (L/reja)',
         'primer_liters_per_unit': 'Consumo medio de imprimación (L/reja)',
+        'automatic_consumption_enabled': 'Consumo automático al pasar a Embalaje',
+        'preferred_primer_reference_id': 'Referencia habitual de imprimación',
     }
     form_args = {
         field: {'validators': [validators.InputRequired(), validators.NumberRange(min=Decimal('0.001'))]}
         for field in _PAINT_CONSUMPTION_FIELDS
     }
+    form_extra_fields = {
+        'automatic_consumption_enabled': BooleanField('Consumo automático al pasar a Embalaje',
+                                                      validators=[validators.Optional()]),
+        'preferred_primer_reference_id': SelectField('Referencia habitual de imprimación',
+                                                      coerce=int, choices=[(0, 'Sin preferencia')]),
+    }
+
+    def edit_form(self, obj=None):
+        form = super().edit_form(obj)
+        form.preferred_primer_reference_id.choices = [(0, 'Sin preferencia')] + [
+            (reference.id, str(reference)) for reference in self.session.scalars(
+                db.select(PaintReference).where(PaintReference.is_active.is_(True))
+                .order_by(PaintReference.brand_range, PaintReference.color_name)
+            ) if paint_category(reference.category) == 'imprimacion'
+        ]
+        if obj is not None and not request.form:
+            form.preferred_primer_reference_id.data = obj.preferred_primer_reference_id or 0
+        return form
+
+    def on_model_change(self, form, model, is_created):
+        model.preferred_primer_reference_id = model.preferred_primer_reference_id or None
+        if model.preferred_primer_reference_id is not None:
+            reference = self.session.get(PaintReference, model.preferred_primer_reference_id)
+            if reference is None or not reference.is_active or paint_category(reference.category) != 'imprimacion':
+                raise ValueError('Selecciona una referencia activa de imprimación.')
+        return super().on_model_change(form, model, is_created)
 
 
 def _paint_reference_format(view, context, model, name):
@@ -1149,10 +1179,14 @@ class PaintReferenceAdminView(PaintSpanishViewMixin, SafeModelView):
 
 class PaintColorLinkAdminView(PaintSpanishViewMixin, SafeModelView):
     form_base_class = PaintSpanishForm
-    column_list = ("reference", "commercial_color_code")
+    form_extra_fields = {
+        'is_preferred': BooleanField('Preferida para consumo automático', validators=[validators.Optional()]),
+    }
+    column_list = ("reference", "commercial_color_code", "is_preferred")
     column_labels = {
         'id': 'Identificador', 'reference': 'Pintura', 'reference_id': 'Pintura',
         'commercial_color_code': 'Color comercial',
+        'is_preferred': 'Preferida para consumo automático',
     }
     form_choices = {
         "commercial_color_code": [(code, rule["label"]) for code, rule in CONFIGURATOR_COLORS.items()]
@@ -1161,6 +1195,9 @@ class PaintColorLinkAdminView(PaintSpanishViewMixin, SafeModelView):
     def on_model_change(self, form, model, is_created):
         if model.commercial_color_code not in CONFIGURATOR_COLORS:
             raise ValueError("El color comercial no existe.")
+        if model.is_preferred and not _reference_matches(self.session, model.reference, 'enamel',
+                                                         model.commercial_color_code, require_link=False):
+            raise ValueError('La referencia preferida debe ser un esmalte activo compatible con el acabado.')
         return super().on_model_change(form, model, is_created)
 
 
@@ -1236,7 +1273,11 @@ class PaintInventoryAdminView(PaintSpanishViewMixin, BaseView):
                 swatch = _PRODUCTION_QUEUE_COLOR_SWATCHES.get(link.commercial_color_code)
                 if swatch and link.reference_id not in swatches:
                     swatches[link.reference_id] = swatch
+        pending_issue_count = db.session.scalar(db.select(func.count(PaintAutoConsumptionIssue.id)).where(
+            PaintAutoConsumptionIssue.resolved_at.is_(None)
+        ))
         return self.render('admin/paint_inventory.html', format_liters=_format_paint_liters,
+                           pending_issue_count=pending_issue_count,
                            inventory_value=inventory_value, unknown_liters=unknown_liters,
                            estimated_value=estimated_value, monthly=monthly, rows=[
             {
@@ -1537,6 +1578,86 @@ class PaintWorkSessionAdminView(PaintSpanishViewMixin, BaseView):
             references=references, previous=previous, history=history,
             corrected=corrected, csrf_token=issue_admin_csrf_token(),
             request_key=secrets.token_urlsafe(32), status=status), status
+
+
+class PaintAutoIssueAdminView(PaintSpanishViewMixin, BaseView):
+    def is_accessible(self):
+        return _admin_credentials_valid(request.authorization or {})
+
+    def inaccessible_callback(self, name, **kwargs):
+        return Response('Login required', 401, {'WWW-Authenticate': 'Basic realm="Login Required"'})
+
+    @expose('/')
+    def index(self):
+        issues = db.session.execute(db.select(PaintAutoConsumptionIssue).where(
+            PaintAutoConsumptionIssue.resolved_at.is_(None)
+        ).order_by(PaintAutoConsumptionIssue.created_at, PaintAutoConsumptionIssue.id)).scalars().all()
+        orders = {order.id: order for order in db.session.execute(db.select(Orders).where(
+            Orders.id.in_({issue.order_id for issue in issues})
+        )).scalars()} if issues else {}
+        references = db.session.execute(db.select(PaintReference).where(PaintReference.is_active.is_(True))).scalars().all()
+        rows = []
+        for issue in issues:
+            options = [reference for reference in references if _reference_matches(
+                db.session, reference, issue.treatment, issue.color_code if issue.treatment == 'enamel' else None
+            )]
+            previous = db.session.execute(db.select(PaintMovement).outerjoin(PaintWorkSessionMovement,
+                PaintWorkSessionMovement.movement_id == PaintMovement.id).where(
+                PaintMovement.reference_id.in_([reference.id for reference in options]),
+                PaintMovement.movement_type == 'consumption', PaintWorkSessionMovement.id.is_(None)
+            ).order_by(PaintMovement.occurred_at.desc()).limit(30)).scalars().all() if options else []
+            rows.append({'issue': issue, 'order': orders[issue.order_id],
+                         'references': options, 'previous': previous})
+        return self.render('admin/paint_auto_issues.html', rows=rows, csrf_token=issue_admin_csrf_token())
+
+    @expose('/record/<int:order_id>', methods=['POST'])
+    def record(self, order_id):
+        if not valid_admin_csrf_token(request.form.get('csrf_token')):
+            return ('Token CSRF no válido o caducado', 400)
+        raw_issue_id = request.form.get('issue_id')
+        if raw_issue_id is not None and not raw_issue_id.isdecimal():
+            return ('Incidencia no válida', 400)
+        issue_id = int(raw_issue_id) if raw_issue_id is not None else None
+        issues = db.session.execute(db.select(PaintAutoConsumptionIssue).where(
+            PaintAutoConsumptionIssue.order_id == order_id,
+            PaintAutoConsumptionIssue.resolved_at.is_(None)
+        )).scalars().all()
+        if issue_id is not None and not any(issue.id == issue_id for issue in issues):
+            return ('Incidencia no disponible', 404)
+        overrides = {}
+        previous = {}
+        for issue in issues:
+            if issue_id is not None and issue.id != issue_id:
+                continue
+            selected = request.form.get(f'reference_{issue.id}', '').strip()
+            if selected:
+                try:
+                    overrides[(issue.treatment, issue.color_code)] = int(selected)
+                except ValueError:
+                    return ('Referencia de pintura no válida', 400)
+            movement_ids = request.form.getlist(f'previous_{issue.id}')
+            if movement_ids:
+                try:
+                    previous[(issue.treatment, issue.color_code)] = [int(value) for value in movement_ids]
+                except ValueError:
+                    return ('Movimiento de pintura no válido', 400)
+        try:
+            process_paint_consumption(db.session, order_id, actor=request.authorization.username,
+                reference_overrides=overrides, previous_movements=previous,
+                ignore_unlinked=request.form.get('ignore_unlinked') == 'yes',
+                only_keys={(issue.treatment, issue.color_code) for issue in issues if issue.id == issue_id}
+                          if issue_id is not None else None)
+            db.session.commit()
+        except (ValueError, IntegrityError):
+            db.session.rollback()
+            flash('No se pudo registrar el consumo pendiente.', 'error')
+            return redirect(self.get_url('.index'))
+        remaining_count = db.session.scalar(db.select(func.count(PaintAutoConsumptionIssue.id)).where(
+            PaintAutoConsumptionIssue.order_id == order_id, PaintAutoConsumptionIssue.resolved_at.is_(None)
+        ))
+        flash('Consumo registrado.' if not remaining_count else 'Algunos consumos siguen pendientes; revisa las incidencias.',
+              'success' if not remaining_count else 'warning')
+        return redirect(self.get_url('.index'))
 
 
 class DeliveryEstimateCacheInvalidationMixin:
@@ -2784,7 +2905,12 @@ def _format_order_paint_progress(view, context, model, name):
     if 'paintwork.index' not in current_app.view_functions:
         return summary
     url = view.get_url('paintwork.index')
-    return summary + Markup('<br><a href="{url}">Abrir sesiones de pintura</a>').format(url=escape(url))
+    result = summary + Markup('<br><a href="{url}">Abrir sesiones de pintura</a>').format(url=escape(url))
+    if model.order_status == 'embalaje' and any(pending_consumption_groups(db.session, model).values()):
+        issue_url = view.get_url('paintissues.record', order_id=model.id)
+        result += Markup('<form method="post" action="{url}"><input type="hidden" name="csrf_token" value="{token}"><button class="btn btn-default btn-sm" type="submit">Registrar consumo pendiente</button></form>').format(
+            url=escape(issue_url), token=escape(issue_admin_csrf_token()))
+    return result
 
 
 def _format_delivery_receipt_action(view, context, model, name):
@@ -3100,6 +3226,13 @@ class OrderAdminView(SafeModelView):
 
     def update_model(self, form, model):
         change = self._build_order_update_email_change(form=form, model=model)
+        if model.order_status != 'embalaje' and form.order_status.data == 'embalaje':
+            try:
+                process_paint_consumption(self.session, model.id, actor=(request.authorization.username if request.authorization else 'Administrador'), entering_packaging=True)
+            except (ValueError, IntegrityError):
+                self.session.rollback()
+                flash('No se pudo completar la transición ni registrar los consumos.', 'error')
+                return False
         if change.old_estimated_delivery_at != change.new_estimated_delivery_at:
             self.session.add(OrderDeliveryDateChange(
                 order=model, previous_date=change.old_estimated_delivery_at,
@@ -7173,6 +7306,7 @@ def setup_admin(app):
     admin.add_view(PaintColorLinkAdminView(PaintColorLink, db.session, name="Colores comerciales", category="Inventario"))
     admin.add_view(PaintInventoryAdminView(name="Stock de pinturas", endpoint="paintinventory", category="Inventario"))
     admin.add_view(PaintWorkSessionAdminView(name="Sesiones de pintura", endpoint="paintwork", category="Inventario"))
+    admin.add_view(PaintAutoIssueAdminView(name="Consumos pendientes", endpoint="paintissues", category="Inventario"))
 
     admin.add_view(OrderAdminView(Orders, db.session, name="Pedidos", category="Ventas"))
     admin.add_view(CommercialAnalyticsView(name="Analítica comercial", endpoint="commercialanalytics"))
